@@ -264,10 +264,15 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
     else if(type === 4){       //link folder
         
         console.log("create link");
-        if(name === null || name === ""){
-            throw new Error("createFolder: name is null or empty");
+        if(name === null || name.trim() === ""){
+            return;
         }
         content = 'link: ' + convertMoves(name);
+        var resolvedLink = resolveLinkTarget(content);
+        if(!resolvedLink || !resolvedLink.targetObj){
+            showToast('Cartella di destinazione non trovata.');
+            return;
+        }
         console.log("content",content);
     }
 
@@ -289,16 +294,29 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
 }
 
 function convertMoves(moves) {
-    // Dividi la stringa in pezzi
-    let pieces = moves.split(' ');
+    let cleaned = moves.trim()
+        .replace(/O-O-O/g, 'O_O_O')
+        .replace(/O-O/g, 'O_O')
+        .replace(/\d+\.+/g, ' ');
+    let pieces = cleaned.split(/[\s\/-]+/).filter(Boolean);
+    return pieces.join('-');
+}
 
-    // Rimuovi i numeri di mossa
-    pieces = pieces.filter(piece => !piece.includes('.'));
-
-    // Unisci i pezzi rimanenti con "-"
-    let result = pieces.join('-');
-
-    return result;
+function resolveLinkTarget(content) {
+    var raw = content.slice(5).trim().replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O');
+    if (!raw) return null;
+    var parts = raw.split('-').map(item => item.trim().replace(/O_O_O/g, 'O-O-O').replace(/O_O/g, 'O-O')).filter(Boolean);
+    if (parts.length === 0) return null;
+    var fullPath;
+    if (parts[0] === White || parts[0] === Black) {
+        fullPath = ['root'].concat(parts);
+    } else {
+        fullPath = ['root', pathNameStack[1]].concat(parts);
+    }
+    var targetPath = fullPath.slice(0, -1);
+    var targetName = fullPath[fullPath.length - 1];
+    var targetObj = fileSystem.find(o => o.name === targetName && JSON.stringify(o.path) === JSON.stringify(targetPath));
+    return { targetObj: targetObj || null, fullPath: fullPath };
 }
 
 let moves = "1. e4 e5 2. Nf3";
@@ -866,7 +884,12 @@ document.addEventListener('contextmenu', function(e) {
             //console.log("target name", targetName);
             //console.log("target path", targetPath);
 
-            selectedObj = fileSystem.find(obj => obj.name == targetName && JSON.stringify(obj.path) === targetPath);
+            selectedObj = target.dataset.objId
+                ? fileSystem.find(obj => String(obj.id) === target.dataset.objId)
+                : null;
+            if (!selectedObj) {
+                selectedObj = fileSystem.find(obj => obj.name == targetName && JSON.stringify(obj.path) === targetPath);
+            }
             
             if (selectedObj) {
                 console.log('Object found:', selectedObj);
@@ -961,10 +984,22 @@ function displayFileSystem() {
     //console.log("pathNameStack", JSON.stringify(pathNameStack));
     fileSystem.forEach(obj => {
         if (JSON.stringify(obj.path) === JSON.stringify(pathNameStack)) {
+            const originalObj = obj;
+            let isLink = obj.type === 'folder' && obj.content && obj.content.startsWith('link:');
+            let linkTargetPath = null;
+            if (isLink) {
+                let resolved = resolveLinkTarget(obj.content);
+                if (resolved && resolved.targetObj) {
+                    obj = resolved.targetObj;
+                    linkTargetPath = resolved.fullPath;
+                }
+            }
+
             const objDiv = document.createElement('div');
+            objDiv.dataset.objId = originalObj.id;
             const nameDiv = document.createElement('div');
             const previewDiv = document.createElement('div');
-            previewDiv.textContent = obj.preview || '';
+            previewDiv.textContent = originalObj.preview || obj.preview || (isLink && !linkTargetPath ? '(link non trovato)' : '');
 
             if(pathNameStack.length % 2 === 0)
                 nameDiv.textContent = (pathNameStack.length/2).toString() + '. ' + obj.name;
@@ -994,18 +1029,6 @@ function displayFileSystem() {
                 });
 
             } else if (obj.type === 'folder') {
-
-                if (obj.content.startsWith('link:')) {
-                    let path = obj.content.slice(5).split('-').map(item => item.trim());
-                    path.unshift(pathNameStack[1]);
-                    path.unshift('root');
-                    let namee = path.pop();
-
-                    console.log("path", path);
-                    console.log("namee", namee);
-                    obj = fileSystem.find(obj => obj.name == namee && JSON.stringify(obj.path) == JSON.stringify(path));
-                    //console.log("obj", objj);
-                }
 
                 //console.log("pathNameStack.length", pathNameStack.length);
 
@@ -1104,6 +1127,17 @@ function displayFileSystem() {
 
                 objDiv.addEventListener('click', () => {
                     selectedPieceId = null;
+                    if (isLink) {
+                        if (!linkTargetPath) {
+                            showToast('Cartella di destinazione del link non trovata.');
+                            return;
+                        }
+                        pathNameStack = linkTargetPath.slice();
+                        oppositeColor = pathNameStack[1] === Black ? White : Black;
+                        syncBoardToPath();
+                        displayFileSystem();
+                        return;
+                    }
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
                     pathNameStack.push(obj.name);
                     displayFileSystem();
@@ -1552,18 +1586,37 @@ async function startingFunction(){
         displayFileContent(file);
 
 
-    if(pathNameStack.length > 2){
-        color = 0;
+    syncBoardToPath();
+
+    displayFileSystem();
+}
+
+function syncBoardToPath() {
+    pieces_id = 1;
+    chessboardHistory = [];
+    selectedPieceId = null;
+    chessPieces = [
+        new Piece('R', 0, 'a1'), new Piece('N', 0, 'b1'), new Piece('B', 0, 'c1'), new Piece('Q', 0, 'd1'), new Piece('K', 0, 'e1'), new Piece('B', 0, 'f1'), new Piece('N', 0, 'g1'), new Piece('R', 0, 'h1'),
+        new Piece('R', 1, 'a8'), new Piece('N', 1, 'b8'), new Piece('B', 1, 'c8'), new Piece('Q', 1, 'd8'), new Piece('K', 1, 'e8'), new Piece('B', 1, 'f8'), new Piece('N', 1, 'g8'), new Piece('R', 1, 'h8'),
+        new Piece('P', 0, 'a2'), new Piece('P', 0, 'b2'), new Piece('P', 0, 'c2'), new Piece('P', 0, 'd2'), new Piece('P', 0, 'e2'), new Piece('P', 0, 'f2'), new Piece('P', 0, 'g2'), new Piece('P', 0, 'h2'),
+        new Piece('P', 1, 'a7'), new Piece('P', 1, 'b7'), new Piece('P', 1, 'c7'), new Piece('P', 1, 'd7'), new Piece('P', 1, 'e7'), new Piece('P', 1, 'f7'), new Piece('P', 1, 'g7'), new Piece('P', 1, 'h7')
+    ];
+
+    if (pathNameStack.length > 2) {
+        var color = 0;
         pathNameStack.slice(2).forEach(move => {
-            try{
-                movePiece(convertNotation(move,(color++) % 2),false);
-            }catch(e){
+            try {
+                movePiece(convertNotation(move, (color++) % 2), false);
+            } catch (e) {
                 console.error("Errore mossa iniziale:", move, e);
             }
         });
     }
     showChessboard(pathNameStack[1]);
+    initBoardListeners();
+}
 
+function initBoardListeners() {
     var pieces = document.querySelectorAll('.chess-piece');
     pieces.forEach(function(piece) {
         piece.setAttribute('draggable', 'true');
@@ -1594,8 +1647,6 @@ async function startingFunction(){
             }
         });
     });
-
-    displayFileSystem();
 }
 
 function attachPieceListeners(piece) {
