@@ -160,7 +160,8 @@ function stopRegisterMoves(){
     document.getElementById('stop-rec').style.display = 'none';
     console.log(recMoves.join('-'));
     if(confirm('Do you want to create ' + recMoves.join('-') + ' ?')){
-        importSuggestion(recMoves.join('-'),rec.slice());
+        var encodedRecMoves = recMoves.map(m => m.replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O')).join('-');
+        importSuggestion(encodedRecMoves,rec.slice());
     }
     rec = false;
     recMoves = [];
@@ -193,6 +194,7 @@ document.addEventListener('mousedown', function() {
     incellsOn.forEach(function(pallino) {
         pallino.style.visibility = 'hidden';
     });
+    incellsOn = [];
 });
 
 function hideContextMenu() {
@@ -473,7 +475,7 @@ function importSuggestion(content = null, path = null, silent = false) {
                 preview = preview.trim();
                 obj = obj.replace(/\s*\([^)]*\)\s*/g, '').trim();
             }
-            obj = obj.replace(/O_O_O/g, "O-O").replace(/O_O/g, "O-O");
+            obj = obj.replace(/O_O_O/g, "O-O-O").replace(/O_O/g, "O-O");
             //console.log("obj", n%2,obj,preview,path);
             createFolder((n%2)+2,obj,preview,path.slice(),false);
             path.push(obj);
@@ -1101,6 +1103,7 @@ function displayFileSystem() {
                     */
 
                 objDiv.addEventListener('click', () => {
+                    selectedPieceId = null;
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
                     pathNameStack.push(obj.name);
                     displayFileSystem();
@@ -1172,6 +1175,7 @@ function displayFileSystem() {
                         startingInWarning = pathNameStack.slice();
                     }
                     */
+                    selectedPieceId = null;
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
                     pathNameStack.push(obj.name);
                     displayFileSystem();
@@ -1279,31 +1283,57 @@ function goBack() {
         window.location.href = firstfolderhtmlpage;       
     }
 
+    selectedPieceId = null;
     if(chessboardHistory.length > 0){
         var lastMove = chessboardHistory[chessboardHistory.length - 1].split('-');
         chessboardHistory.pop();
-        var arg = [chessPieces.find(piece => piece.position === lastMove[1] && piece.inGame === true),lastMove[1] + '-' + lastMove[0] + '-false'];
-        //console.log("arg",arg)
-        //console.log("lastMove",lastMove);
-        movePiece(arg,true,false);
-        if(lastMove[2] != "0"){       //se un pezzo è stato mangiato lo "resuscitiamo"
-            targetPiece = chessPieces.find(piece => piece.id == lastMove[2] && piece.inGame === false);
-            targetPiece.inGame = true;
-
-            div = document.createElement('div');
-            className = 'chess-piece ';
-            switch(targetPiece.name){
-                case "R": className += 'rook'; break;
-                case "N": className += 'knight'; break;
-                case "B": className += 'bishop'; break;
-                case "Q": className += 'queen'; break;
-                case "K": className += 'king'; break;
-                case "P": className += 'pawn'; break;
+        if (rec && recMoves.length > 0) {
+            recMoves.pop();
+        }
+        if (lastMove[3] === 'castle') {
+            var kingPiece = chessPieces.find(piece => piece.position === lastMove[1] && piece.inGame === true);
+            var rookPiece = chessPieces.find(piece => piece.position === lastMove[5] && piece.inGame === true);
+            if (kingPiece) {
+                movePiece([kingPiece, lastMove[1] + '-' + lastMove[0] + '-false'], true, false);
+            }
+            if (rookPiece) {
+                movePiece([rookPiece, lastMove[5] + '-' + lastMove[4] + '-false'], true, false);
+            }
+        } else {
+            var movedPiece = chessPieces.find(piece => piece.position === lastMove[1] && piece.inGame === true);
+            var arg = [movedPiece, lastMove[1] + '-' + lastMove[0] + '-false'];
+            movePiece(arg,true,false);
+            if (lastMove[3] === 'promo' && movedPiece) {
+                movedPiece.name = 'P';
+                var movedDiv = document.getElementById(movedPiece.id);
+                if (movedDiv) {
+                    movedDiv.className = 'chess-piece pawn-' + (movedPiece.color === 0 ? 'white' : 'black');
                 }
-                className += '-' + (targetPiece.color === 0 ? 'white' : 'black');
-                div.className = className;
-                document.getElementById(lastMove[1]).appendChild(div);
+            }
+            if(lastMove[2] != "0"){       //se un pezzo è stato mangiato lo "resuscitiamo"
+                var targetPiece = chessPieces.find(piece => piece.id == lastMove[2] && piece.inGame === false);
+                if (targetPiece) {
+                    targetPiece.inGame = true;
 
+                    var div = document.createElement('div');
+                    var className = 'chess-piece ';
+                    switch(targetPiece.name){
+                        case "R": className += 'rook'; break;
+                        case "N": className += 'knight'; break;
+                        case "B": className += 'bishop'; break;
+                        case "Q": className += 'queen'; break;
+                        case "K": className += 'king'; break;
+                        case "P": className += 'pawn'; break;
+                    }
+                    className += '-' + (targetPiece.color === 0 ? 'white' : 'black');
+                    div.className = className;
+                    div.id = targetPiece.id;
+                    div.setAttribute('draggable', 'true');
+                    attachPieceListeners(div);
+                    var restoreCell = lastMove[3] === 'ep' ? lastMove[4] : lastMove[1];
+                    document.getElementById(restoreCell).appendChild(div);
+                }
+            }
         }
     }
 
@@ -1525,7 +1555,11 @@ async function startingFunction(){
     if(pathNameStack.length > 2){
         color = 0;
         pathNameStack.slice(2).forEach(move => {
-            movePiece(convertNotation(move,(color++) % 2),false);
+            try{
+                movePiece(convertNotation(move,(color++) % 2),false);
+            }catch(e){
+                console.error("Errore mossa iniziale:", move, e);
+            }
         });
     }
     showChessboard(pathNameStack[1]);
@@ -1533,48 +1567,7 @@ async function startingFunction(){
     var pieces = document.querySelectorAll('.chess-piece');
     pieces.forEach(function(piece) {
         piece.setAttribute('draggable', 'true');
-    });
-
-    // Gestisci l'evento dragstart
-    pieces.forEach(function(piece) {
-        piece.addEventListener('dragstart', function(e) {
-            e.dataTransfer.setData('text/plain', e.target.id);
-        });
-
-        piece.addEventListener('click', function() {
-            const pezzo = chessPieces.find(p => p.id == piece.id && p.inGame === true);
-            //console.log("pezzo", pezzo);
-            var incell;
-            if (pezzo && pezzo.color == pathNameStack.length % 2) {
-                //console.log("in");
-                selectedPieceId = piece.id;
-                legalMoves = pieceMoves(pezzo);
-                console.log("legalMoves", legalMoves);
-                // Per ogni mossa valida, mostra il pallino nella casella corrispondente
-                legalMoves.forEach(function(toCellId) {
-                    let casella = document.getElementById(toCellId);
-                    if(chessPieces.find(p => p.position == toCellId && p.inGame === true && p.color != pezzo.color))
-                        incell = casella.querySelector('.corners');
-                    else
-                        incell = casella.querySelector('.ball');
-                        incell.style.visibility = 'visible';
-                    incellsOn.push(incell);
-                });
-            }else {
-                // Considera il pezzo come una casella su cui il pezzo selezionato può muoversi
-                // Aggiungi qui il codice per muovere il pezzo selezionato sulla casella del pezzo cliccato
-                const pezzoSelezionato = chessPieces.find(p => p.id == selectedPieceId);
-                if (pezzoSelezionato) {
-                    const mosseValide = pieceMoves(pezzoSelezionato);
-                    if (mosseValide.includes(piece.position)) {
-                        // Muovi il pezzo selezionato sulla casella del pezzo cliccato
-                        pezzoSelezionato.position = piece.position;
-                        // Rimuovi il pezzo nemico dal gioco
-                        piece.inGame = false;
-                    }
-                }
-            }
-        });
+        attachPieceListeners(piece);
     });
 
     var squares = document.querySelectorAll('#chessBoard td');
@@ -1588,63 +1581,85 @@ async function startingFunction(){
         square.addEventListener('drop', function(e) {
             e.preventDefault();
             var pieceId = e.dataTransfer.getData('text/plain');
-            var eat;
             var toCellId = e.currentTarget.id;
-            var piece = chessPieces.find(piece => piece.id == pieceId && piece.inGame === true)
-
-            var eattenPieces = chessPieces.filter(currentPiece => currentPiece.position == toCellId && currentPiece.inGame === true && currentPiece.color != piece.color)
-            if (eattenPieces.length > 0){
-                eat = 'true';
-            }else{
-                eat = 'false';
-            }
-            //if(canMove && piece.color === pathNameStack.length % 2 && !chessPieces.find(currentPiece => currentPiece.position == toCellId && currentPiece.inGame === true && currentPiece.color == piece.color)){
-            if (canPieceReach(piece, toCellId) && piece.color === pathNameStack.length % 2){
-                //console.log("move",reverseConvertNotation(piece,toCellId,eat === 'true'));
-                var reverse_move = reverseConvertNotation(piece,toCellId,eat === 'true');
-                movePiece([piece, piece.position + '-' + toCellId.toString() + '-' + eat],true,true)
-                var jsonPathNameStack = JSON.stringify(pathNameStack);
-                try{
-                    goIntoFolder(fileSystem.find(obj => obj.name.includes(reverse_move) && JSON.stringify(obj.path) === jsonPathNameStack).name);
-                }catch(e){
-                    //goIntoFolder(reverseConvertNotation(piece,toCellId,eat === 'true'));
-                    goIntoFolder(reverse_move);
-                }
-            }
+            var piece = chessPieces.find(piece => piece.id == pieceId && piece.inGame === true);
+            executeBoardMove(piece, toCellId);
         });
 
         square.addEventListener('click', function(e) {
             if(selectedPieceId){
-                var eat;
                 var toCellId = e.currentTarget.id;
-                var piece = chessPieces.find(piece => piece.id == selectedPieceId && piece.inGame === true)
-    
-                var eattenPieces = chessPieces.filter(currentPiece => currentPiece.position == toCellId && currentPiece.inGame === true && currentPiece.color != piece.color)
-                if (eattenPieces.length > 0){
-                    eat = 'true';
-                }else{
-                    eat = 'false';
-                }
-                //if(canMove && piece.color === pathNameStack.length % 2 && !chessPieces.find(currentPiece => currentPiece.position == toCellId && currentPiece.inGame === true && currentPiece.color == piece.color)){
-                if (canPieceReach(piece, toCellId) && piece.color === pathNameStack.length % 2){
-                    //console.log("move",reverseConvertNotation(piece,toCellId,eat === 'true'));
-                    var reverse_move = reverseConvertNotation(piece,toCellId,eat === 'true');
-                    movePiece([piece, piece.position + '-' + toCellId.toString() + '-' + eat],true,true)
-                    var jsonPathNameStack = JSON.stringify(pathNameStack);
-                    try{
-                        goIntoFolder(fileSystem.find(obj => obj.name.includes(reverse_move) && JSON.stringify(obj.path) === jsonPathNameStack).name);
-                    }catch(e){
-                        //goIntoFolder(reverseConvertNotation(piece,toCellId,eat === 'true'));
-                        goIntoFolder(reverse_move);
-                    }
-                }
+                var piece = chessPieces.find(piece => piece.id == selectedPieceId && piece.inGame === true);
+                executeBoardMove(piece, toCellId);
             }
         });
     });
 
-    
-
     displayFileSystem();
+}
+
+function attachPieceListeners(piece) {
+    piece.addEventListener('dragstart', function(e) {
+        e.dataTransfer.setData('text/plain', e.target.id);
+    });
+
+    piece.addEventListener('click', function() {
+        const pezzo = chessPieces.find(p => p.id == piece.id && p.inGame === true);
+        var incell;
+        if (pezzo && pezzo.color == pathNameStack.length % 2) {
+            selectedPieceId = piece.id;
+            legalMoves = pieceMoves(pezzo);
+            console.log("legalMoves", legalMoves);
+            // Per ogni mossa valida, mostra il pallino nella casella corrispondente
+            legalMoves.forEach(function(toCellId) {
+                let casella = document.getElementById(toCellId);
+                if(chessPieces.find(p => p.position == toCellId && p.inGame === true && p.color != pezzo.color) || isEnPassant(pezzo, toCellId))
+                    incell = casella.querySelector('.corners');
+                else
+                    incell = casella.querySelector('.ball');
+                incell.style.visibility = 'visible';
+                incellsOn.push(incell);
+            });
+        }
+    });
+}
+
+function findMatchingFolderName(moveNotation, jsonPathNameStack) {
+    var cleanTarget = moveNotation.replace(/[+#]/g, '');
+    var exact = fileSystem.find(obj => obj.name === moveNotation && JSON.stringify(obj.path) === jsonPathNameStack);
+    if (exact) return exact.name;
+    var normalized = fileSystem.find(obj => obj.name.replace(/[\[\]*]/g, '') === moveNotation && JSON.stringify(obj.path) === jsonPathNameStack);
+    if (normalized) return normalized.name;
+    var loose = fileSystem.find(obj => obj.name.replace(/[\[\]*+#]/g, '') === cleanTarget && JSON.stringify(obj.path) === jsonPathNameStack);
+    if (loose) return loose.name;
+    return moveNotation;
+}
+
+function executeBoardMove(piece, toCellId) {
+    if (!piece) return;
+    if (canPieceReach(piece, toCellId) && piece.color === pathNameStack.length % 2) {
+        selectedPieceId = null;
+        var isCastle = piece.name === 'K' && Math.abs(toCellId.charCodeAt(0) - piece.position.charCodeAt(0)) === 2;
+        var reverse_move;
+        if (isCastle) {
+            reverse_move = reverseConvertNotation(piece, toCellId, false);
+            var castleStr = toCellId.charCodeAt(0) > piece.position.charCodeAt(0) ? 'O-O-false' : 'O-O-O';
+            movePiece([piece, castleStr], true, true);
+        } else {
+            var eattenPieces = chessPieces.filter(currentPiece => currentPiece.position == toCellId && currentPiece.inGame === true && currentPiece.color != piece.color);
+            var eat = (eattenPieces.length > 0 || isEnPassant(piece, toCellId)) ? 'true' : 'false';
+            var promotion = null;
+            if (piece.name === 'P' && (toCellId[1] === '8' || toCellId[1] === '1')) {
+                var promoInput = prompt("Promuovi pedone (Q, R, B, N):", "Q");
+                promoInput = promoInput ? promoInput.trim().toUpperCase() : "Q";
+                promotion = ['Q', 'R', 'B', 'N'].includes(promoInput) ? promoInput : 'Q';
+            }
+            reverse_move = reverseConvertNotation(piece, toCellId, eat === 'true', promotion);
+            movePiece([piece, piece.position + '-' + toCellId.toString() + '-' + eat + (promotion ? '-' + promotion : '')], true, true);
+        }
+        var jsonPathNameStack = JSON.stringify(pathNameStack);
+        goIntoFolder(findMatchingFolderName(reverse_move, jsonPathNameStack));
+    }
 }
 
 /*
@@ -1736,76 +1751,258 @@ document.getElementById('write-context').addEventListener('click', function() {
     write();
 });
 
-function reverseConvertNotation(chessPiece, toCellId, eat) {
-    // Estrai fromCellId e toCellId da move
-    //const [fromCellId, toCellId] = move.split('-');
-    //console.log("chessPiece", chessPiece);
-    // Inizializza la notazione della mossa con il nome del pezzo, se non è un pedone
-    let moveNotation = chessPiece.name !== 'P' ? chessPiece.name : '';
+function reverseConvertNotation(chessPiece, toCellId, eat, promotion = null) {
+    let moveNotation = '';
+    const fromX = chessPiece.position.charCodeAt(0) - 'a'.charCodeAt(0);
+    const toX = toCellId.charCodeAt(0) - 'a'.charCodeAt(0);
 
-    // Se il pezzo mangia un altro pezzo, aggiungi 'x' alla notazione
-    if (eat) {
-        if (chessPiece.name == 'P'){
-            moveNotation += chessPiece.position[0];
+    if (chessPiece.name === 'K' && Math.abs(toX - fromX) === 2) {
+        moveNotation = toX > fromX ? 'O-O' : 'O-O-O';
+    } else {
+        // Inizializza la notazione della mossa con il nome del pezzo, se non è un pedone
+        moveNotation = chessPiece.name !== 'P' ? chessPiece.name : '';
+
+        // Disambiguazione se un altro pezzo dello stesso tipo può raggiungere la stessa casella
+        if (chessPiece.name !== 'P' && chessPiece.name !== 'K') {
+            var otherPieces = chessPieces.filter(p =>
+                p.id !== chessPiece.id &&
+                p.inGame === true &&
+                p.color === chessPiece.color &&
+                p.name === chessPiece.name &&
+                canPieceReach(p, toCellId)
+            );
+            if (otherPieces.length > 0) {
+                var sameFile = otherPieces.some(p => p.position[0] === chessPiece.position[0]);
+                var sameRank = otherPieces.some(p => p.position[1] === chessPiece.position[1]);
+                if (!sameFile) {
+                    moveNotation += chessPiece.position[0];
+                } else if (!sameRank) {
+                    moveNotation += chessPiece.position[1];
+                } else {
+                    moveNotation += chessPiece.position;
+                }
+            }
         }
-        moveNotation += 'x';
+
+        // Se il pezzo mangia un altro pezzo, aggiungi 'x' alla notazione
+        if (eat) {
+            if (chessPiece.name == 'P'){
+                moveNotation += chessPiece.position[0];
+            }
+            moveNotation += 'x';
+        }
+
+        // Aggiungi la cella di destinazione alla notazione
+        moveNotation += toCellId;
+
+        if (promotion) {
+            moveNotation += '=' + promotion;
+        }
     }
 
-    // Aggiungi la cella di destinazione alla notazione
-    moveNotation += toCellId;
-
-    if (isCheck(chessPiece)){
-        /*
-        if(isCheckmate(chessPiece))     //isCheckmate non tiene conto delle possibili mosse degli altri pezzi che parano il re
-            moveNotation += "#";
-        else*/
-            moveNotation += "+"
-    }
+    simulateMove(chessPiece, toCellId, function() {
+        if (isCheck(chessPiece)){
+            if (isCheckmate(chessPiece))
+                moveNotation += "#";
+            else
+                moveNotation += "+";
+        }
+    }, promotion);
 
     console.log("moveNotation", moveNotation);
     return moveNotation;
 }
 
-function isCheck(chessPiece) {
-    var kingPosition = chessPieces.find(piece => piece.name === 'K' && piece.color !== chessPiece.color && piece.inGame === true).position;
-    return canPieceReach(chessPiece, kingPosition);
+function hasSquareMoved(square) {
+    return chessboardHistory.some(entry => {
+        var parts = entry.split('-');
+        return parts[0] === square || parts[1] === square;
+    });
 }
 
-function isCheckmate(chessPiece,returnlegalMoves = false) {     //isCheckmate non tiene conto delle possibili mosse degli altri pezzi che parano il re
-    if(!isCheck(chessPiece))
-        return false;
-    else{
-        var king = chessPieces.find(piece => piece.name === 'K' && piece.color !== chessPiece.color && piece.inGame === true);
-        var kingPosition = king.position;
-        var pieces = chessPieces.filter(piece => piece.color === chessPiece.color && piece.inGame === true);
-        //console.log("kingLegalMove", kingLegalMove(kingPosition));
-        var kingMovesArray = kingMoves(kingPosition);
-        var cantGo = [];
-        //console.log("kingMovesArray", kingMovesArray);
-        kingMovesArray.forEach(function(toCellId){
-            //console.log("toCellId",toCellId);
-            pieces.forEach(function(piece){
-                if(canPieceReach(piece, toCellId, false)){
-                    if (!cantGo.includes(toCellId)) {
-                        cantGo.push(toCellId);
-                    }
-                    return true;
-                }
-                return false;
-            });
-        });
-        var kingLegalMove = kingMovesArray.filter(function(move) {
-            return !cantGo.includes(move);
-        });
-        
-        if (returnlegalMoves)
-            return kingLegalMove;
-
-        if(kingLegalMove.length === 0){
-            return true;
-        }
+function isEnPassant(piece, targetPosition) {
+    if (!piece || piece.name !== 'P' || chessboardHistory.length === 0) {
         return false;
     }
+    var lastMove = chessboardHistory[chessboardHistory.length - 1].split('-');
+    var lastFrom = lastMove[0];
+    var lastTo = lastMove[1];
+    if (!lastFrom || !lastTo || lastFrom.length !== 2 || lastTo.length !== 2) {
+        return false;
+    }
+    var lastPawn = chessPieces.find(p => p.position === lastTo && p.inGame === true && p.name === 'P' && p.color !== piece.color);
+    if (!lastPawn) {
+        return false;
+    }
+    var fromRank = parseInt(lastFrom[1]);
+    var toRank = parseInt(lastTo[1]);
+    if (lastFrom[0] !== lastTo[0] || Math.abs(fromRank - toRank) !== 2) {
+        return false;
+    }
+    var passedSquare = lastTo[0] + ((fromRank + toRank) / 2);
+    return targetPosition === passedSquare &&
+        piece.position[1] === lastTo[1] &&
+        Math.abs(piece.position.charCodeAt(0) - lastTo.charCodeAt(0)) === 1;
+}
+
+function isSquareAttacked(targetPosition, byColor) {
+    const targetX = targetPosition.charCodeAt(0) - 'a'.charCodeAt(0);
+    const targetY = parseInt(targetPosition[1]) - 1;
+
+    for (let i = 0; i < chessPieces.length; i++) {
+        const piece = chessPieces[i];
+        if (!piece.inGame || piece.color !== byColor || piece.position === targetPosition) {
+            continue;
+        }
+        switch (piece.name) {
+            case 'P': {
+                const pawnX = piece.position.charCodeAt(0) - 'a'.charCodeAt(0);
+                const pawnY = parseInt(piece.position[1]) - 1;
+                const dirY = piece.color === 0 ? 1 : -1;
+                if (Math.abs(pawnX - targetX) === 1 && targetY === pawnY + dirY) {
+                    return true;
+                }
+                break;
+            }
+            case 'N':
+                if (canKnightReach(piece.position, targetPosition)) return true;
+                break;
+            case 'B':
+                if (canBishopReach(piece.position, targetPosition) && isPathClearBishop(piece, targetPosition)) return true;
+                break;
+            case 'R':
+                if (canRookReach(piece.position, targetPosition) && isPathClearRook(piece, targetPosition)) return true;
+                break;
+            case 'Q':
+                if (canQueenReach(piece.position, targetPosition) && isPathClearQueen(piece, targetPosition)) return true;
+                break;
+            case 'K':
+                if (canKingReach(piece.position, targetPosition)) return true;
+                break;
+        }
+    }
+    return false;
+}
+
+function isKingInCheck(kingColor) {
+    var king = chessPieces.find(piece => piece.name === 'K' && piece.color === kingColor && piece.inGame === true);
+    if (!king) return false;
+    return isSquareAttacked(king.position, 1 - kingColor);
+}
+
+function canCastle(king, targetPosition) {
+    if (!king || king.name !== 'K') return false;
+    var rank = king.color === 0 ? '1' : '8';
+    var kingStart = 'e' + rank;
+    if (king.position !== kingStart) return false;
+    if (targetPosition !== 'g' + rank && targetPosition !== 'c' + rank) return false;
+
+    var isKingSide = targetPosition === 'g' + rank;
+    var rookStart = (isKingSide ? 'h' : 'a') + rank;
+    var rook = chessPieces.find(p => p.name === 'R' && p.color === king.color && p.position === rookStart && p.inGame === true);
+    if (!rook || hasSquareMoved(kingStart) || hasSquareMoved(rookStart)) return false;
+
+    var emptySquares = isKingSide ? ['f' + rank, 'g' + rank] : ['b' + rank, 'c' + rank, 'd' + rank];
+    for (var i = 0; i < emptySquares.length; i++) {
+        if (chessPieces.find(p => p.position === emptySquares[i] && p.inGame === true)) {
+            return false;
+        }
+    }
+
+    var enemyColor = 1 - king.color;
+    var checkSquares = isKingSide ? ['e' + rank, 'f' + rank, 'g' + rank] : ['e' + rank, 'd' + rank, 'c' + rank];
+    for (var j = 0; j < checkSquares.length; j++) {
+        if (isSquareAttacked(checkSquares[j], enemyColor)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function simulateMove(piece, targetPosition, callback, promotion = null) {
+    var oldPos = piece.position;
+    var oldName = piece.name;
+    var startX = oldPos.charCodeAt(0) - 'a'.charCodeAt(0);
+    var startY = parseInt(oldPos[1]) - 1;
+    var targetX = targetPosition.charCodeAt(0) - 'a'.charCodeAt(0);
+    var targetY = parseInt(targetPosition[1]) - 1;
+
+    var captured = null;
+    var rook = null;
+    var rookOldPos = null;
+    var pushedHistory = false;
+
+    if (piece.name === 'K' && Math.abs(targetX - startX) === 2) {
+        var rank = piece.color === 0 ? '1' : '8';
+        var rookFrom = targetX > startX ? 'h' + rank : 'a' + rank;
+        var rookTo = targetX > startX ? 'f' + rank : 'd' + rank;
+        rook = chessPieces.find(p => p.name === 'R' && p.color === piece.color && p.position === rookFrom && p.inGame === true);
+        if (rook) {
+            rookOldPos = rook.position;
+            rook.position = rookTo;
+        }
+    } else if (isEnPassant(piece, targetPosition)) {
+        var epSquare = targetPosition[0] + oldPos[1];
+        captured = chessPieces.find(p => p.position === epSquare && p.color !== piece.color && p.inGame === true);
+    } else {
+        captured = chessPieces.find(p => p.position === targetPosition && p.color !== piece.color && p.inGame === true);
+    }
+
+    if (captured) {
+        captured.inGame = false;
+    }
+    piece.position = targetPosition;
+    if (promotion) {
+        piece.name = promotion;
+    }
+    if (oldName === 'P' && Math.abs(targetY - startY) === 2) {
+        chessboardHistory.push(oldPos + '-' + targetPosition + '-0');
+        pushedHistory = true;
+    }
+
+    try {
+        return callback();
+    } finally {
+        if (pushedHistory) {
+            chessboardHistory.pop();
+        }
+        piece.position = oldPos;
+        piece.name = oldName;
+        if (captured) {
+            captured.inGame = true;
+        }
+        if (rook) {
+            rook.position = rookOldPos;
+        }
+    }
+}
+
+function wouldLeaveKingInCheck(piece, targetPosition) {
+    return simulateMove(piece, targetPosition, function() {
+        return isKingInCheck(piece.color);
+    });
+}
+
+function isCheck(chessPiece) {
+    return isKingInCheck(1 - chessPiece.color);
+}
+
+function isCheckmate(chessPiece, returnlegalMoves = false) {
+    var defenderColor = 1 - chessPiece.color;
+    if (!isKingInCheck(defenderColor)) {
+        return returnlegalMoves ? [] : false;
+    }
+    if (returnlegalMoves) {
+        var king = chessPieces.find(piece => piece.name === 'K' && piece.color === defenderColor && piece.inGame === true);
+        return king ? pieceMoves(king) : [];
+    }
+    var defenderPieces = chessPieces.filter(piece => piece.color === defenderColor && piece.inGame === true);
+    for (var i = 0; i < defenderPieces.length; i++) {
+        if (pieceMoves(defenderPieces[i]).length > 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function bishopMoves(posizione) {
@@ -2099,7 +2296,7 @@ function canPawnReach(pawnPosition, targetPosition, isWhite, eat = false) {
     // Oppure se la posizione target è in diagonale rispetto alla posizione del pedone (cattura)
 
     if (isWhite === 0 && targetY > pawnY) {
-        if(pawnX === targetX){
+        if(!eat && pawnX === targetX){
             if(((targetY - 2 <= pawnY) && pawnY === 1) || (targetY - 1 <= pawnY)){
                 return true;
             }
@@ -2108,7 +2305,7 @@ function canPawnReach(pawnPosition, targetPosition, isWhite, eat = false) {
         }
     }else if (isWhite === 1 && targetY < pawnY) {
         //console.log("in");
-        if(pawnX === targetX){
+        if(!eat && pawnX === targetX){
             if(((targetY + 2 >= pawnY) && pawnY === 6) || (targetY + 1 >= pawnY)){
                 return true;
             }
@@ -2152,30 +2349,31 @@ function canKingReach(kingPosition, targetPosition) {
 }
 
 function convertNotation(move,player){
-    //move = move.replace(/^\[|\]$/g, '');
     move = move.replace(/\[|\]/g, '').trim();
     console.log(move)
-    if(move === "O-O"){
-        return [chessPieces.find(p => p.name === 'K' && p.color === player),'O-O-false'];
-    }else if(move === "O-O-O"){
-        return [chessPieces.find(p => p.name === 'K' && p.color === player),'O-O-O'];
+    var cleanCastling = move.replace(/[+#*!?]/g, '');
+    if(cleanCastling === "O-O"){
+        return [chessPieces.find(p => p.name === 'K' && p.color === player && p.inGame === true),'O-O-false'];
+    }else if(cleanCastling === "O-O-O"){
+        return [chessPieces.find(p => p.name === 'K' && p.color === player && p.inGame === true),'O-O-O'];
     }
 
-    //console.error("move___________", move);
+    var promotion = null;
+    var promoMatch = move.match(/=([QRBN])/);
+    if (promoMatch) {
+        promotion = promoMatch[1];
+        move = move.replace(/=[QRBN]/, '');
+    }
+
     var temp_move = move;
-    var toCellId;
+    var toCellId = null;
     var fromCellId = null;
     var eat = false;
     var piece = "";
     var chessPiece = null;
-    var updateFromCellId = true;
 
     while(temp_move.length > 0){
-        //console.log("temp_move", temp_move);
-        //console.log("temp_move[-1]", temp_move[temp_move.length-1],!isNaN(temp_move[temp_move.length-1]));
-        
         if (!isNaN(temp_move[temp_move.length-1]) && ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].includes(temp_move[temp_move.length-2])){
-            //console.log("in")
             toCellId = temp_move.slice(-2);
             temp_move = temp_move.slice(0,-2);
             break;
@@ -2187,184 +2385,63 @@ function convertNotation(move,player){
         temp_move = temp_move.slice(0,-1);
         eat = true;
     }
-    
-    piece = temp_move[0];
-    switch (piece){
-        case "N":
-            //console.log(piece);
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canKnightReach(chessPiece.position, toCellId);
-            });
-            if (matchingPieces.length === 1){
-                fromCellId = matchingPieces[0].position;
-                updateFromCellId = false;
-                chessPiece = matchingPieces[0];
-                //console.log("matchingPieces", matchingPieces[0]);
-            }else if (matchingPieces.length === 0){
-                console.log("No matchingPieces");
-            }else{
-                startingpos = temp_move.slice(1);
-                //console.log("startingpos", startingpos);
-                var matchingPiece = matchingPieces.filter(function(chessPiece) {
-                    return chessPiece.position.includes(startingpos);
-                });
-                if (matchingPiece.length === 1){
-                    fromCellId = matchingPiece[0].position;
-                    chessPiece = matchingPiece[0];
-                    //console.log("matchingPiece", matchingPiece[0]);
-                }else{
-                    console.log("Too many matchingPieces");
-                }   
-            }
-            
-            break;
-        case "B":
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                /*
-                if(canBishopReach(chessPiece.position, toCellId)){
-                    console.log("chessPiece_______", chessPiece);
-                    console.log("piece", piece,chessPiece.name === piece);
-                    console.log("color", chessPiece.color === player);
-                    console.log("inGame",chessPiece.inGame === true);
-                    console.log(pathNameStack.length)
-                    console.log(pathNameStack);
-                }
-                */
-                    
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canBishopReach(chessPiece.position, toCellId);
-            });
-            if (matchingPieces.length === 1){
-                fromCellId = matchingPieces[0].position;
-                //updateFromCellId = false;
-                chessPiece = matchingPieces[0];
-                //console.log("matchingPieces", matchingPieces[0]);
-            }else if (matchingPieces.length === 0){
-                console.log("No matchingPieces");
-            }
-            break;
-        case "R":
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canRookReach(chessPiece.position, toCellId);
-            });
-            if (matchingPieces.length === 1){
-                fromCellId = matchingPieces[0].position;
-                updateFromCellId = false;
-                chessPiece = matchingPieces[0];
-                console.log("matchingPieces", matchingPieces[0]);
-            }else if (matchingPieces.length === 0){
-                console.log("No matchingPieces");
-            }else{
-                var matchingPieces2 = matchingPieces.filter(function(chessPiece) {
-                    return isPathClearRook(chessPiece, toCellId)
-                });
-                if (matchingPieces2.length === 1){
-                    fromCellId = matchingPieces2[0].position;
-                    //updateFromCellId = false;
-                    chessPiece = matchingPieces2[0];
-                    //console.log("matchingPieces2", matchingPieces2[0]);
-                }
-                else{
-                    console.log("Too many matchingPieces");
-                    startingpos = temp_move.slice(1);
-                    //console.log("startingpos", startingpos);
-                    var matchingPiece = matchingPieces.filter(function(chessPiece) {
-                        return chessPiece.position.includes(startingpos);
-                    });
-                    if (matchingPiece.length === 1){
 
-                        fromCellId = matchingPiece[0].position;
-                        chessPiece = matchingPiece[0];
-                        console.log("matchingPiece", chessPiece);
-                    }
-                }
-            }
-            
-            break;
-        case "Q":
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canQueenReach(chessPiece.position, toCellId);
-            });
-            fromCellId = matchingPieces[0].position;
-            updateFromCellId = false;
-            chessPiece = matchingPieces[0];
-            break;
-        case "K":
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canKingReach(chessPiece.position, toCellId);
-            });
-            fromCellId = matchingPieces[0].position;
-            updateFromCellId = false;
-            chessPiece = matchingPieces[0];
-            break;
-        default:
-            piece = "P";
-            var matchingPieces = chessPieces.filter(function(chessPiece) {
-                return chessPiece.name === piece && chessPiece.color === player && chessPiece.inGame === true && canPawnReach(chessPiece.position, toCellId, player,eat);
-            });
-            if (matchingPieces.length === 1){
-                fromCellId = matchingPieces[0].position;
-                updateFromCellId = false;
-                chessPiece = matchingPieces[0];
-                //console.log("matchingPieces", matchingPieces[0]);
-            }else if (matchingPieces.length === 0){
-                console.log("No matchingPieces");
-                //console.log("move___", move, player);
-            }else{
-                //console.log("matchingPiece", matchingPieces)
-                //console.log(temp_move)
-                startingpos = temp_move.slice();
-                //console.log("startingpos", startingpos);
-                var matchingPiece = matchingPieces.filter(function(chessPiece) {
-                    return chessPiece.position.includes(startingpos);
-                });
-
-                if (matchingPiece.length === 1){
-                    fromCellId = matchingPiece[0].position;
-                    chessPiece = matchingPiece[0];
-                    updateFromCellId = false;
-                }else{
-                    console.log("Too many matchingPieces");
-                }
-            }
-        break;   
+    var startingpos = "";
+    if (['N', 'B', 'R', 'Q', 'K'].includes(temp_move[0])) {
+        piece = temp_move[0];
+        startingpos = temp_move.slice(1);
+    } else {
+        piece = "P";
+        startingpos = temp_move;
     }
 
-    if(updateFromCellId === true){
+    var matchingPieces = chessPieces.filter(function(p) {
+        return p.name === piece && p.color === player && p.inGame === true && canPieceReach(p, toCellId);
+    });
+
+    if (matchingPieces.length === 0) {
+        matchingPieces = chessPieces.filter(function(p) {
+            return p.name === piece && p.color === player && p.inGame === true && canPieceReach(p, toCellId, true, false);
+        });
+    }
+
+    if (matchingPieces.length > 1 && startingpos) {
+        var filtered = matchingPieces.filter(function(p) {
+            return p.position.includes(startingpos);
+        });
+        if (filtered.length > 0) {
+            matchingPieces = filtered;
+        }
+    }
+
+    if (matchingPieces.length >= 1) {
+        chessPiece = matchingPieces[0];
         fromCellId = chessPiece.position;
     }
-    
-
-    //console.log("toCellId", toCellId);
-    //console.log("temp_move", temp_move);
-    //console.log("eat", eat);
-    //console.log("fromCellId", fromCellId);
-    
 
     if (fromCellId === null || toCellId === null || fromCellId === toCellId){
         throw new Error("parametri non validi");
-        return;
     }
 
-    return [chessPiece,fromCellId + '-' + toCellId + '-' + eat];
+    return [chessPiece, fromCellId + '-' + toCellId + '-' + eat + (promotion ? '-' + promotion : '')];
 }
 
-function canPieceReach(piece, targetPosition, denySameColor = true) {
-    //console.log("piece", piece);
+function canPieceReach(piece, targetPosition, denySameColor = true, checkKingSafety = true) {
+    if (!piece || !targetPosition || piece.position === targetPosition) {
+        return false;
+    }
     // Controlla se la posizione target è occupata da un pezzo dello stesso colore
     if(chessPieces.find(currPiece => currPiece.position == targetPosition && currPiece.inGame === true && (currPiece.color == piece.color && denySameColor))){
         return false;
     }
 
     // Chiama la funzione corrispondente al tipo di pezzo
-    let canReach;
+    let canReach = false;
     switch (piece.name) {
         case 'N':
             canReach = canKnightReach(piece.position, targetPosition);
-            //console.log("knight",piece)
             break;
         case 'B':
-            
-            //console.log("in bishop")
             canReach = canBishopReach(piece.position, targetPosition);
             if (canReach)
                 canReach = isPathClearBishop(piece, targetPosition);
@@ -2380,11 +2457,16 @@ function canPieceReach(piece, targetPosition, denySameColor = true) {
                 canReach = isPathClearQueen(piece, targetPosition);
             break;
         case 'P':
-            canReach = canPawnReach(piece.position, targetPosition, piece.color,chessPieces.find(currPiece => currPiece.position == targetPosition && currPiece.inGame === true && currPiece.color !== piece.color));
+            var hasEnemyAtTarget = Boolean(chessPieces.find(currPiece => currPiece.position == targetPosition && currPiece.inGame === true && currPiece.color !== piece.color));
+            var enPassant = isEnPassant(piece, targetPosition);
+            canReach = canPawnReach(piece.position, targetPosition, piece.color, hasEnemyAtTarget || enPassant);
             if (canReach)
                 canReach = isPathClearPawn(piece, targetPosition);
             break;
         case 'K':
+            if (canCastle(piece, targetPosition)) {
+                return true;
+            }
             canReach = canKingReach(piece.position, targetPosition);
             if (canReach)
                 canReach = isPathClearKing(piece, targetPosition);
@@ -2396,6 +2478,10 @@ function canPieceReach(piece, targetPosition, denySameColor = true) {
         return false;
     }
 
+    if (checkKingSafety && wouldLeaveKingInCheck(piece, targetPosition)) {
+        return false;
+    }
+
     // Restituisci true se il pezzo può raggiungere la posizione target
     return true;
 }
@@ -2403,6 +2489,7 @@ function canPieceReach(piece, targetPosition, denySameColor = true) {
 function isPathClearBishop(piece, targetPosition) {
     const start = piece.position;
     const end = targetPosition;
+    if (start === end) return false;
 
     // Converti le posizioni in coordinate numeriche
     const startX = start.charCodeAt(0) - 'a'.charCodeAt(0);
@@ -2439,6 +2526,7 @@ function isPathClearBishop(piece, targetPosition) {
 function isPathClearRook(piece, targetPosition) {
     const start = piece.position;
     const end = targetPosition;
+    if (start === end) return false;
 
     // Converti le posizioni in coordinate numeriche
     const startX = start.charCodeAt(0) - 'a'.charCodeAt(0);
@@ -2530,8 +2618,8 @@ function isPathClearPawn(piece, targetPosition) {
     }
     // Se il pedone sta catturando in diagonale
     else if (Math.abs(endX - startX) === 1 && endY === startY + dirY) {
-        // Controlla se la posizione target è occupata da un pezzo dell'altro colore
-        if (!chessPieces.find(currPiece => currPiece.position === end && currPiece.color !== piece.color && currPiece.inGame === true)) {
+        // Controlla se la posizione target è occupata da un pezzo dell'altro colore o è una presa en passant
+        if (!chessPieces.find(currPiece => currPiece.position === end && currPiece.color !== piece.color && currPiece.inGame === true) && !isEnPassant(piece, end)) {
             return false;
         }
     }
@@ -2577,11 +2665,11 @@ function movePiece(arg,needToMove = true, needToSave = true) {
         var fromCellId = movestring[0];
         var toCellId = movestring[1];
         var eat = movestring[2];
-
-        
+        var promotion = movestring[3] || null;
 
         if(fromCellId === 'O' && toCellId === 'O'){
-            var rookFrom, rookTo, kingTo;
+            var rookFrom, rookTo, kingTo, kingFrom;
+            kingFrom = chessPiece.position;
             if (eat === 'false'){
                 if(chessPiece.color === 0)
                     rookFrom = 'h1', rookTo = 'f1', kingTo = 'g1';
@@ -2594,10 +2682,17 @@ function movePiece(arg,needToMove = true, needToSave = true) {
                     rookFrom = 'a8', rookTo = 'd8', kingTo = 'c8';
             }
                 
-            rookPiece = chessPieces.find(piece => piece.name === 'R' && piece.position === rookFrom && piece.inGame === true);
+            var rookPiece = chessPieces.find(piece => piece.name === 'R' && piece.position === rookFrom && piece.inGame === true);
             if(rookPiece){
+                if(rec && needToSave){
+                    recMoves.push(reverseConvertNotation(chessPiece, kingTo, false));
+                    console.log("rec",recMoves);
+                }
                 chessPiece.position = kingTo;
                 rookPiece.position = rookTo;
+                if(needToSave){
+                    chessboardHistory.push(kingFrom + '-' + kingTo + '-0-castle-' + rookFrom + '-' + rookTo);
+                }
                 if(needToMove){
                     document.getElementById(kingTo).appendChild(document.getElementById(chessPiece.id));
                     document.getElementById(rookTo).appendChild(document.getElementById(rookPiece.id));
@@ -2612,24 +2707,31 @@ function movePiece(arg,needToMove = true, needToSave = true) {
         let fromCell = document.getElementById(fromCellId);
         let toCell = document.getElementById(toCellId);
         let piece;
+        var targetPiece = null;
+        var epCapturedCell = null;
 
-        if(rec){
-            //console.log("Rec",chessPiece);
-            recMoves.push(reverseConvertNotation(chessPiece,toCellId,eat === 'true'));
+        if(rec && needToSave){
+            recMoves.push(reverseConvertNotation(chessPiece,toCellId,eat === 'true',promotion));
             console.log("rec",recMoves);
         }
 
         if(eat === 'true'){
             targetPiece = chessPieces.find(piece => piece.position === toCellId && piece.inGame === true);
-            targetPiece.inGame = false;
-            
-            if(needToMove){
-                toCell.removeChild(toCell.querySelector('.chess-piece'));
-                //console.log("delll")
+            if(!targetPiece && chessPiece.name === 'P'){
+                epCapturedCell = toCellId[0] + fromCellId[1];
+                targetPiece = chessPieces.find(piece => piece.position === epCapturedCell && piece.inGame === true && piece.color !== chessPiece.color);
+            }
+            if(targetPiece){
+                targetPiece.inGame = false;
+                if(needToMove){
+                    var captureCell = epCapturedCell ? document.getElementById(epCapturedCell) : toCell;
+                    var capturedEl = captureCell.querySelector('.chess-piece');
+                    if (capturedEl) {
+                        captureCell.removeChild(capturedEl);
+                    }
+                }
             }
         }
-
-        
 
         // Seleziona il pezzo nella cella di partenza
         if(needToMove){
@@ -2642,21 +2744,38 @@ function movePiece(arg,needToMove = true, needToSave = true) {
         
         chessPiece.position = toCellId;
 
+        if(promotion){
+            chessPiece.name = promotion;
+            if(needToMove && piece){
+                var promoClass = 'chess-piece ';
+                switch(promotion){
+                    case "R": promoClass += 'rook'; break;
+                    case "N": promoClass += 'knight'; break;
+                    case "B": promoClass += 'bishop'; break;
+                    case "Q": promoClass += 'queen'; break;
+                }
+                promoClass += '-' + (chessPiece.color === 0 ? 'white' : 'black');
+                piece.className = promoClass;
+            }
+        }
+
         if(needToSave){
             var lastMove = fromCellId + '-' + toCellId + '-';
-            if(eat === 'true')
+            if(eat === 'true' && targetPiece)
                 lastMove += targetPiece.id.toString();
             else
                 lastMove += "0";
+            if(epCapturedCell)
+                lastMove += '-ep-' + epCapturedCell;
+            else if(promotion)
+                lastMove += '-promo';
             chessboardHistory.push(lastMove);
         }
 
         // Sposta il pezzo alla cella di arrivo
         if(needToMove)
             toCell.appendChild(piece);
-        //console.log("chessPiece_________", chessPieces);
 
-        
         return true;
     }catch(e){
         console.error(e)
