@@ -618,3 +618,54 @@ ul {
         margin-right: auto !important;
     }
 }
+
+.pgn-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+}
+
+.pgn-modal-content {
+    background: #fff;
+    padding: 18px;
+    border-radius: 8px;
+    width: 520px;
+    max-width: 90vw;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    font-family: Arial, sans-serif;
+}
+
+.pgn-modal-title {
+    font-weight: bold;
+    margin-bottom: 10px;
+    font-size: 16px;
+}
+
+#pgn-modal-textarea {
+    width: 100%;
+    height: 200px;
+    box-sizing: border-box;
+    padding: 8px;
+    font-family: monospace;
+    font-size: 13px;
+    resize: vertical;
+}
+
+.pgn-modal-actions {
+    margin-top: 10px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.pgn-modal-actions button {
+    padding: 6px 14px;
+    cursor: pointer;
+}

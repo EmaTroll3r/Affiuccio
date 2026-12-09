@@ -346,88 +346,276 @@ document.getElementById('file-delete-context').addEventListener('click', deleteO
 document.getElementById('file-rename-context').addEventListener('click', renameObj);
 document.getElementById('rename-context').addEventListener('click', renameObj);
 document.getElementById('submenu-import-pgn').addEventListener('click', importPGN);
+document.getElementById('submenu-lichess-user').addEventListener('click', setLichessNickname);
+document.getElementById('submenu-import-last-lichess').addEventListener('click', importLastLichessGame);
 
+const LICHESS_NICK_STORAGE_KEY = 'dbchess_lichess_nickname';
 
-async function getLichessPGN(gameId) {
-    const url = `https://lichess.org/game/export/${gameId}?tags=false&clocks=false&evals=false`;
-    console.log("url",url);
+function getLichessNickname() {
     try {
-        const response = await fetch(url);
-        var pgn = await response.text();
-        pgn = pgn.toString();
-        console.log("pgn",pgn);
-        return pgn;
-    } catch (error) {
-        console.error(error);
+        return (localStorage.getItem(LICHESS_NICK_STORAGE_KEY) || '').trim();
+    } catch (e) {
+        return '';
     }
 }
 
-function importPGN() {
-    pgn = prompt("Incolla qui la serie di mosse suggerite:");
-    if(pgn == null || pgn == ""){
-        return;
-    }
-    const isAlphanumeric = /^[0-9a-zA-Z]+$/.test(pgn);
-    const containsChessMove = /\d+\.\s?[a-h][1-8]/.test(pgn);
+function updateLichessNicknameLabel() {
+    var el = document.getElementById('submenu-lichess-user');
+    if (!el) return;
+    var nick = getLichessNickname();
+    el.textContent = nick ? ('Lichess Nickname (' + nick + ')') : 'Lichess Nickname';
+}
 
-    if(pgn.startsWith('https://lichess.org/')){
-        getLichessPGN(pgn.split('/')[3].split('#')[0]).then(pgn => {
-            processPGN(pgn);
-        });
-    }else if (isAlphanumeric && !containsChessMove) {
-        getLichessPGN(pgn.split('#')[0]).then(pgn => {
-            processPGN(pgn);
-        });
-    } else if (containsChessMove) {
+function setLichessNickname() {
+    var current = getLichessNickname();
+    var nick = prompt("Inserisci il tuo nickname Lichess:", current);
+    if (nick === null) {
+        return null;
+    }
+    nick = nick.trim();
+    try {
+        if (nick) {
+            localStorage.setItem(LICHESS_NICK_STORAGE_KEY, nick);
+            showToast('Nickname Lichess salvato: ' + nick);
+        } else {
+            localStorage.removeItem(LICHESS_NICK_STORAGE_KEY);
+            showToast('Nickname Lichess rimosso');
+        }
+    } catch (e) {
+        console.error(e);
+    }
+    updateLichessNicknameLabel();
+    return nick;
+}
+
+updateLichessNicknameLabel();
+
+(function initPgnModal() {
+    var modal = document.getElementById('pgn-modal');
+    var textarea = document.getElementById('pgn-modal-textarea');
+    var btnCancel = document.getElementById('pgn-modal-cancel');
+    var btnConfirm = document.getElementById('pgn-modal-confirm');
+    if (!modal || !textarea || !btnCancel || !btnConfirm) return;
+
+    function closeModal() {
+        modal.style.display = 'none';
+    }
+
+    btnCancel.addEventListener('click', closeModal);
+    modal.addEventListener('click', function(e) {
+        if (e.target === modal) closeModal();
+    });
+    btnConfirm.addEventListener('click', function() {
+        var value = textarea.value;
+        closeModal();
+        handleImportPgnInput(value);
+    });
+    textarea.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            closeModal();
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            var value = textarea.value;
+            closeModal();
+            handleImportPgnInput(value);
+        }
+    });
+})();
+
+async function getLichessPGN(gameId) {
+    const url = `https://lichess.org/game/export/${encodeURIComponent(gameId)}?tags=true&clocks=false&evals=false&opening=false`;
+    console.log("url", url);
+    try {
+        const response = await fetch(url, { headers: { 'Accept': 'application/x-chess-pgn' } });
+        if (!response.ok) {
+            showToast('Errore nel recupero della partita Lichess (HTTP ' + response.status + ')');
+            return null;
+        }
+        var pgn = (await response.text()).trim();
+        console.log("pgn", pgn);
+        return pgn;
+    } catch (error) {
+        console.error(error);
+        showToast('Errore di rete durante il recupero da Lichess');
+        return null;
+    }
+}
+
+async function getLastLichessGamePGN(username) {
+    const url = `https://lichess.org/api/games/user/${encodeURIComponent(username)}?max=1&tags=true&clocks=false&evals=false&opening=false`;
+    console.log("url", url);
+    try {
+        const response = await fetch(url, { headers: { 'Accept': 'application/x-chess-pgn' } });
+        if (response.status === 404) {
+            showToast('Utente Lichess non trovato: ' + username);
+            return null;
+        }
+        if (!response.ok) {
+            showToast('Errore Lichess (HTTP ' + response.status + ')');
+            return null;
+        }
+        var pgn = (await response.text()).trim();
+        if (!pgn) {
+            showToast('Nessuna partita trovata per ' + username);
+            return null;
+        }
+        return pgn;
+    } catch (error) {
+        console.error(error);
+        showToast('Errore di rete durante il recupero da Lichess');
+        return null;
+    }
+}
+
+async function importLastLichessGame() {
+    var nick = getLichessNickname();
+    if (!nick) {
+        nick = setLichessNickname();
+        if (!nick) return;
+    }
+    showToast('Recupero ultima partita di ' + nick + '...');
+    var pgn = await getLastLichessGamePGN(nick);
+    if (pgn) {
         processPGN(pgn);
     }
 }
 
-function processPGN(pgn) {
-    pgn = pgn.replace(/ 0-1$/, '').replace(/ 1-0$/, '');
-    pgn = pgn.replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O');
-    pgn = pgn.replace(/\d+\./g, '');
-    let pgnArray = pgn.split(' ');
-    pgnArray = pgnArray.filter(mossa => mossa !== "");
-    pgnArray.unshift("root", pathNameStack[1]);
-    //console.log("pathName",pathNameStack);
-    //console.log("pgnArray",pgnArray);
-    var n=0;
-    pgnArray.forEach((obj, index) => {
-        //console.log("obj",obj);
-        //console.log("pgn[index]",pgnArray.slice(0, index));
-        if(fileSystem.find(element => element.name == obj && JSON.stringify(element.path) === JSON.stringify(pgnArray.slice(0, index)))){
-            n = index;
-        }
-    });
-    //console.log("n",n);
-    //console.log("pgnArray",pgnArray.slice(0, n+1));
-    //console.log("pgn",pgn.split(' ')[n+2]);
-    showToast("Added from " + pgnArray.slice(2, n+1).join('-') + " <br> First new folder " + pgn.split(' ')[n+2].toString() + " to the database");
-    importSuggestion(pgnArray.slice(n+1).join('-'),pgnArray.slice(0, n+1),silent=true);
-    
-    //var url = currPage + "?path=" + encodeURIComponent(pgnArray.slice(1,n+1).join('/').replace(/O-O-O/g, "O_O_O").replace(/O-O/g, "O_O").replace(/\//g, '-'));
-    //console.log("url",url)
-
-    /*  //non funziona
-
-    console.log("pathNameStack",defaultPieces);
-    chessPieces = defaultPieces.slice();
-    console.log("pathNameStack",chessPieces);
-    showChessboard(pathNameStack[1]);
-    prompt("Incolla qui la serie di mosse suggerite:", pgnArray.slice(n+1).join('-'));
-    var pathNameStackC = pgnArray.slice(0, n+1);
-    console.log("pathNameStack",pathNameStackC);
-    if(pathNameStackC.length > 2){
-        color = 0;
-        pathNameStackC.slice(2).forEach(move => {
-            movePiece(convertNotation(move,(color++) % 2),false);
-        });
+function importPGN() {
+    var modal = document.getElementById('pgn-modal');
+    var textarea = document.getElementById('pgn-modal-textarea');
+    if (modal && textarea) {
+        textarea.value = '';
+        modal.style.display = 'flex';
+        textarea.focus();
+    } else {
+        var pgn = prompt("Incolla qui il PGN o il link/ID Lichess:");
+        handleImportPgnInput(pgn);
     }
-    pathNameStack = pathNameStackC.slice();
-    showChessboard(pathNameStack[1]);
-    displayFileSystem();
-    */
+}
+
+function handleImportPgnInput(pgn) {
+    if (pgn == null) return;
+    pgn = pgn.trim();
+    if (pgn === "") return;
+
+    const lichessUrlMatch = pgn.match(/^https?:\/\/(?:www\.)?lichess\.org\/(?:game\/(?:export\/)?)?([0-9a-zA-Z]{8})/);
+    const isGameId = /^[0-9a-zA-Z]{8,12}$/.test(pgn);
+
+    if (lichessUrlMatch && !/\n/.test(pgn)) {
+        getLichessPGN(lichessUrlMatch[1]).then(fetched => {
+            if (fetched) processPGN(fetched);
+        });
+    } else if (isGameId) {
+        getLichessPGN(pgn.slice(0, 8)).then(fetched => {
+            if (fetched) processPGN(fetched);
+        });
+    } else {
+        processPGN(pgn);
+    }
+}
+
+function extractPgnTags(pgn) {
+    var tags = {};
+    var tagRegex = /\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"\]/g;
+    var match;
+    while ((match = tagRegex.exec(pgn)) !== null) {
+        tags[match[1]] = match[2];
+    }
+    return tags;
+}
+
+function stripParenthesizedVariations(text) {
+    var result = '';
+    var depth = 0;
+    for (var i = 0; i < text.length; i++) {
+        if (text[i] === '(') {
+            depth++;
+        } else if (text[i] === ')') {
+            if (depth > 0) depth--;
+        } else if (depth === 0) {
+            result += text[i];
+        }
+    }
+    return result;
+}
+
+function parsePgnMoves(pgn) {
+    if (!pgn) return [];
+    var text = pgn.toString();
+    // 1. Rimuovi righe di tag PGN [Event "..."]
+    text = text.replace(/^\s*\[[A-Za-z0-9_]+\s+"(?:\\.|[^"\\])*"\]\s*$/gm, ' ');
+    // 2. Rimuovi commenti/annotazioni tra graffe { ... } (inclusi [%clk], [%eval], aperture, ecc.)
+    text = text.replace(/\{[^}]*\}/g, ' ');
+    // 3. Rimuovi eventuali tag PGN rimasti su una sola riga
+    text = text.replace(/\[[A-Za-z0-9_]+\s+"(?:\\.|[^"\\])*"\]/g, ' ');
+    // 4. Rimuovi commenti fino a fine riga ; ...
+    text = text.replace(/;[^\r\n]*/g, ' ');
+    // 5. Rimuovi varianti tra parentesi ( ... ), anche annidate
+    text = stripParenthesizedVariations(text);
+    // 6. Rimuovi annotazioni NAG ($1, $2, ...)
+    text = text.replace(/\$\d+/g, ' ');
+    // 7. Rimuovi numeri di mossa (1., 1..., 14.)
+    text = text.replace(/\d+\.+/g, ' ');
+    // 8. Rimuovi risultati finali (1-0, 0-1, 1/2-1/2, *)
+    text = text.replace(/(?:^|\s)(?:1-0|0-1|1\/2-1\/2|\*)(?=\s|$)/g, ' ');
+    // 9. Normalizza arrocchi scritti con zeri (0-0-0 / 0-0)
+    text = text.replace(/(^|\s)0-0-0([+#!?]*)(?=\s|$)/g, '$1O-O-O$2');
+    text = text.replace(/(^|\s)0-0([+#!?]*)(?=\s|$)/g, '$1O-O$2');
+
+    return text.trim().split(/\s+/)
+        .map(mossa => mossa.replace(/[!?]+$/g, ''))
+        .filter(mossa => mossa !== '' && mossa !== '...');
+}
+
+function processPGN(pgn) {
+    if (!pgn) {
+        showToast('PGN vuoto o non valido');
+        return;
+    }
+
+    var tags = extractPgnTags(pgn);
+    var moves = parsePgnMoves(pgn);
+    if (moves.length === 0) {
+        showToast('Nessuna mossa valida trovata nel PGN');
+        return;
+    }
+
+    var targetColor = pathNameStack[1];
+    var savedNick = getLichessNickname();
+    if (savedNick) {
+        if (tags.White && tags.White.toLowerCase() === savedNick.toLowerCase()) {
+            targetColor = White;
+        } else if (tags.Black && tags.Black.toLowerCase() === savedNick.toLowerCase()) {
+            targetColor = Black;
+        }
+    }
+
+    var currentPath = ["root", targetColor];
+    var matchedCount = 0;
+    for (var i = 0; i < moves.length; i++) {
+        var jsonPath = JSON.stringify(currentPath);
+        var move = moves[i];
+        var cleanMove = move.replace(/[+#]/g, '');
+        var existing = fileSystem.find(element => element.name === move && JSON.stringify(element.path) === jsonPath)
+            || fileSystem.find(element => element.name.replace(/[\[\]*]/g, '') === move && JSON.stringify(element.path) === jsonPath)
+            || fileSystem.find(element => element.name.replace(/[\[\]*+#]/g, '') === cleanMove && JSON.stringify(element.path) === jsonPath);
+        if (existing) {
+            currentPath.push(existing.name);
+            matchedCount = i + 1;
+        } else {
+            break;
+        }
+    }
+
+    var remainingMoves = moves.slice(matchedCount);
+    if (remainingMoves.length === 0) {
+        showToast("Partita già presente nel database (" + targetColor + ")");
+        return;
+    }
+
+    var fromLine = currentPath.length > 2 ? currentPath.slice(2).join('-') : targetColor;
+    showToast("Importata in " + targetColor + " da " + fromLine + " <br> Prima nuova cartella: " + remainingMoves[0]);
+    var encodedRemaining = remainingMoves.map(m => m.replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O')).join('-');
+    importSuggestion(encodedRemaining, currentPath, true);
 }
 
 
@@ -856,6 +1044,7 @@ function changePreview() {
 
 
 document.addEventListener('contextmenu', function(e) {
+    if (e.target.closest('#pgn-modal')) return;
     e.preventDefault();
     const target = e.target.closest('.file-icon, .folder-icon, .folder-icon-white, .folder-icon-black');    
     hideContextMenu();
