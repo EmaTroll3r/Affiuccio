@@ -742,3 +742,97 @@ ul {
     padding: 6px 14px;
     cursor: pointer;
 }
+
+.link-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #1f6feb;
+    color: #fff;
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 22px;
+    text-align: center;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.link-broken .link-badge {
+    background: #c82424;
+}
+
+.link-broken {
+    opacity: 0.7;
+}
+
+.link-modal-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+.link-copied-btn {
+    width: 100%;
+    text-align: left;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    background: #eef5ff;
+    border: 1px solid #9ec5fe;
+    border-radius: 4px;
+    color: #0d47a1;
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.link-copied-btn:hover {
+    background: #dcebff;
+}
+
+.link-modal-results {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    margin-bottom: 8px;
+    background: #fafafa;
+}
+
+.link-result-item {
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 13px;
+    border-bottom: 1px solid #eee;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.link-result-item:last-child {
+    border-bottom: none;
+}
+
+.link-result-item:hover {
+    background: #e8f0fe;
+}
+
+.link-result-preview {
+    color: #666;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.link-result-empty {
+    padding: 8px 10px;
+    color: #777;
+    font-size: 12px;
+}

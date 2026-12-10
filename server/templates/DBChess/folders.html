@@ -47,8 +47,10 @@
 
     <div id="file-context-menu" class="context-menu">
         <div id="file-rename-context">Rename</div>
+        <div id="file-edit-link" style="display: none;">Edit Link</div>
         <div id="re-preview-context">Change Preview</div>
-        <div id="file-export-pgn"">Export PGN</div>
+        <div id="file-copy-link">Copy Link</div>
+        <div id="file-export-pgn">Export PGN</div>
         <!--<div id="get-info">Get Info</div>-->
         <div id="file-delete-context">Delete</div>
     </div>
@@ -73,8 +75,8 @@
             <svg id="chess-arrows" viewBox="0 0 800 800"></svg>
         </div>
         <div id="annotation-controls">
-            <button id="annot-color-green" class="annot-btn annot-green active" type="button" title="Click destro: casella verde | Trascina destro: freccia verde (Shift: rosso)">Verde</button>
-            <button id="annot-color-red" class="annot-btn annot-red" type="button" title="Click destro: casella rossa | Trascina destro: freccia rossa (Shift: verde)">Rosso</button>
+            <button id="annot-color-red" class="annot-btn annot-red active" type="button" title="Click destro: casella rossa | Trascina destro: freccia rossa (Shift: verde)">Rosso</button>
+            <button id="annot-color-green" class="annot-btn annot-green" type="button" title="Click destro: casella verde | Trascina destro: freccia verde (Shift: rosso)">Verde</button>
             <button id="annot-clear" class="annot-btn" type="button" title="Rimuovi frecce e caselle colorate di questa mossa">Pulisci</button>
         </div>
     </div>
@@ -100,6 +102,20 @@
             <div class="pgn-modal-actions">
                 <button id="pgn-modal-cancel" type="button">Annulla</button>
                 <button id="pgn-modal-confirm" type="button">Importa</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="link-modal" class="pgn-modal" style="display: none;">
+        <div class="pgn-modal-content">
+            <div id="link-modal-title" class="pgn-modal-title">Nuovo Link</div>
+            <button id="link-modal-use-copied" class="link-copied-btn" type="button" style="display: none;"></button>
+            <input id="link-modal-input" class="link-modal-input" type="text" placeholder="Cerca una linea nel DB o incolla PGN / URL (es. 1. e4 e5 2. Nf3)..." autocomplete="off">
+            <div id="link-modal-results" class="link-modal-results"></div>
+            <input id="link-modal-preview" class="link-modal-input" type="text" placeholder="Preview / etichetta opzionale (lascia vuoto per usare quella della destinazione)" autocomplete="off">
+            <div class="pgn-modal-actions">
+                <button id="link-modal-cancel" type="button">Annulla</button>
+                <button id="link-modal-confirm" type="button">Salva Link</button>
             </div>
         </div>
     </div>

@@ -140,7 +140,7 @@ document.getElementById('new-suggestion-context').addEventListener('click', func
 });
 */
 document.getElementById('new-link-context').addEventListener('click', function() {
-    createFolder(4,prompt("Inserisci il link:"));
+    openLinkModal();
 });
 
 /*
@@ -276,12 +276,22 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
         if(name === null || name.trim() === ""){
             return;
         }
-        content = 'link: ' + convertMoves(name);
+        var converted = convertMoves(name);
+        content = 'link: ' + converted;
         var resolvedLink = resolveLinkTarget(content);
         if(!resolvedLink || !resolvedLink.targetObj){
             showToast('Cartella di destinazione non trovata.');
             return;
         }
+        if (JSON.stringify(resolvedLink.fullPath) === JSON.stringify(path)) {
+            showToast('Non puoi creare un link verso la stessa cartella.');
+            return;
+        }
+        if (fileSystem.some(f => f.type === 'folder' && f.content === content && JSON.stringify(f.path) === JSON.stringify(path))) {
+            showToast('Un link verso questa destinazione esiste già qui.');
+            return;
+        }
+        name = converted;
         console.log("content",content);
     }
 
@@ -302,16 +312,39 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
     }
 }
 
+var linkReturnStack = [];
+const COPIED_LINK_STORAGE_KEY = 'dbchess_copied_link';
+
 function convertMoves(moves) {
-    let cleaned = moves.trim()
+    if (!moves) return '';
+    let input = moves.trim();
+    // Supporta URL completi di DBChess (es. .../folders?path=White-e4-e5-Nf3)
+    var pathParamMatch = input.match(/[?&]path=([^&#]+)/);
+    if (pathParamMatch) {
+        try {
+            input = decodeURIComponent(pathParamMatch[1]);
+        } catch (e) {
+            input = pathParamMatch[1];
+        }
+    }
+    let cleaned = input
         .replace(/O-O-O/g, 'O_O_O')
         .replace(/O-O/g, 'O_O')
+        .replace(/^(White|Black)\s*:\s*/i, '$1 ')
         .replace(/\d+\.+/g, ' ');
     let pieces = cleaned.split(/[\s\/-]+/).filter(Boolean);
+    if (pieces.length > 0 && pieces[0].toLowerCase() === 'root') {
+        pieces.shift();
+    }
+    if (pieces.length > 0) {
+        if (pieces[0].toLowerCase() === 'white') pieces[0] = White;
+        else if (pieces[0].toLowerCase() === 'black') pieces[0] = Black;
+    }
     return pieces.join('-');
 }
 
-function resolveLinkTarget(content) {
+function resolveLinkTarget(content, baseColor = null) {
+    if (!content || !content.startsWith('link:')) return null;
     var raw = content.slice(5).trim().replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O');
     if (!raw) return null;
     var parts = raw.split('-').map(item => item.trim().replace(/O_O_O/g, 'O-O-O').replace(/O_O/g, 'O-O')).filter(Boolean);
@@ -320,13 +353,255 @@ function resolveLinkTarget(content) {
     if (parts[0] === White || parts[0] === Black) {
         fullPath = ['root'].concat(parts);
     } else {
-        fullPath = ['root', pathNameStack[1]].concat(parts);
+        fullPath = ['root', baseColor || pathNameStack[1]].concat(parts);
     }
     var targetPath = fullPath.slice(0, -1);
     var targetName = fullPath[fullPath.length - 1];
     var targetObj = fileSystem.find(o => o.name === targetName && JSON.stringify(o.path) === JSON.stringify(targetPath));
     return { targetObj: targetObj || null, fullPath: fullPath };
 }
+
+function formatFullPathAsPgn(fullPath, includeColor = false) {
+    if (!Array.isArray(fullPath) || fullPath.length < 2) return '';
+    var pgnParts = [];
+    var movesOnly = fullPath.slice(2);
+    for (var i = 0; i < movesOnly.length; i++) {
+        if (i % 2 === 0) {
+            pgnParts.push((i / 2 + 1) + '. ' + movesOnly[i]);
+        } else {
+            pgnParts.push(movesOnly[i]);
+        }
+    }
+    var text = pgnParts.join(' ');
+    if (includeColor || (pathNameStack.length > 1 && fullPath[1] !== pathNameStack[1])) {
+        return fullPath[1] + (text ? ': ' + text : '');
+    }
+    return text || fullPath[1];
+}
+
+function getCopiedLink() {
+    try {
+        var raw = sessionStorage.getItem(COPIED_LINK_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function copyFolderLink() {
+    if (!selectedObj) return;
+    var fullPath;
+    if (selectedObj.type === 'folder' && selectedObj.content && selectedObj.content.startsWith('link:')) {
+        var resolved = resolveLinkTarget(selectedObj.content);
+        if (!resolved) return;
+        fullPath = resolved.fullPath;
+    } else {
+        fullPath = selectedObj.path.concat(selectedObj.name);
+    }
+    var display = formatFullPathAsPgn(fullPath, true);
+    var linkStr = fullPath[1] + ' ' + formatFullPathAsPgn(fullPath, false);
+    try {
+        sessionStorage.setItem(COPIED_LINK_STORAGE_KEY, JSON.stringify({ fullPath: fullPath, linkStr: linkStr.trim(), display: display }));
+    } catch (e) {}
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(linkStr.trim()).catch(function() {});
+    }
+    showToast('Link copiato: ' + display);
+}
+
+function followLink(targetFullPath) {
+    if (!Array.isArray(targetFullPath) || targetFullPath.length < 2) return;
+    linkReturnStack.push({
+        jumpedTo: targetFullPath.slice(),
+        returnTo: pathNameStack.slice()
+    });
+    pathNameStack = targetFullPath.slice();
+    oppositeColor = pathNameStack[1] === Black ? White : Black;
+    syncBoardToPath();
+    displayFileSystem();
+}
+
+var editingLinkTargetObj = null;
+
+function renderLinkSearchResults(query) {
+    var resultsDiv = document.getElementById('link-modal-results');
+    if (!resultsDiv) return;
+    resultsDiv.innerHTML = '';
+
+    var q = (query || '').trim().toLowerCase();
+    var currentPathJson = JSON.stringify(pathNameStack);
+    var candidates = [];
+
+    fileSystem.forEach(function(o) {
+        if (o.type !== 'folder' || o.path.length < 2) return;
+        if (o.content && o.content.startsWith('link:')) return;
+        var fullPath = o.path.concat(o.name);
+        if (JSON.stringify(fullPath) === currentPathJson) return;
+        var pgn = formatFullPathAsPgn(fullPath, fullPath[1] !== pathNameStack[1]);
+        var fullPgnWithColor = formatFullPathAsPgn(fullPath, true);
+        var preview = o.preview || '';
+        var searchable = (fullPgnWithColor + ' ' + preview + ' ' + o.name).toLowerCase();
+        if (!q || searchable.includes(q)) {
+            candidates.push({
+                obj: o,
+                fullPath: fullPath,
+                label: pgn,
+                inputVal: (fullPath[1] === pathNameStack[1] ? '' : fullPath[1] + ' ') + formatFullPathAsPgn(fullPath, false),
+                preview: preview,
+                sameColor: fullPath[1] === pathNameStack[1]
+            });
+        }
+    });
+
+    // Priorità allo stesso colore corrente e linee con preview o più corte
+    candidates.sort(function(a, b) {
+        if (a.sameColor !== b.sameColor) return a.sameColor ? -1 : 1;
+        return a.fullPath.length - b.fullPath.length;
+    });
+
+    var shown = candidates.slice(0, 50);
+    if (shown.length === 0) {
+        var emptyDiv = document.createElement('div');
+        emptyDiv.className = 'link-result-empty';
+        emptyDiv.textContent = 'Nessuna cartella trovata nel database.';
+        resultsDiv.appendChild(emptyDiv);
+        return;
+    }
+
+    shown.forEach(function(item) {
+        var row = document.createElement('div');
+        row.className = 'link-result-item';
+        var left = document.createElement('span');
+        left.textContent = item.label;
+        row.appendChild(left);
+        if (item.preview) {
+            var right = document.createElement('span');
+            right.className = 'link-result-preview';
+            right.textContent = item.preview;
+            row.appendChild(right);
+        }
+        row.addEventListener('click', function() {
+            var inputEl = document.getElementById('link-modal-input');
+            if (inputEl) {
+                inputEl.value = item.inputVal.trim();
+                inputEl.focus();
+            }
+        });
+        resultsDiv.appendChild(row);
+    });
+}
+
+function openLinkModal(linkObj = null) {
+    var modal = document.getElementById('link-modal');
+    var titleEl = document.getElementById('link-modal-title');
+    var inputEl = document.getElementById('link-modal-input');
+    var previewEl = document.getElementById('link-modal-preview');
+    var copiedBtn = document.getElementById('link-modal-use-copied');
+
+    if (!modal || !inputEl) {
+        var fallback = prompt("Inserisci il link:");
+        createFolder(4, fallback);
+        return;
+    }
+
+    editingLinkTargetObj = linkObj;
+    titleEl.textContent = linkObj ? 'Modifica Link' : 'Nuovo Link';
+    if (linkObj && linkObj.content && linkObj.content.startsWith('link:')) {
+        var resolved = resolveLinkTarget(linkObj.content);
+        inputEl.value = resolved
+            ? ((resolved.fullPath[1] === pathNameStack[1] ? '' : resolved.fullPath[1] + ' ') + formatFullPathAsPgn(resolved.fullPath, false)).trim()
+            : linkObj.content.slice(5).trim();
+        previewEl.value = linkObj.preview || '';
+    } else {
+        inputEl.value = '';
+        previewEl.value = '';
+    }
+
+    var copied = getCopiedLink();
+    if (copiedBtn) {
+        if (copied && copied.display) {
+            copiedBtn.style.display = 'block';
+            copiedBtn.textContent = 'Usa link copiato: ' + copied.display;
+            copiedBtn.onclick = function() {
+                inputEl.value = copied.linkStr;
+                renderLinkSearchResults(inputEl.value);
+                inputEl.focus();
+            };
+        } else {
+            copiedBtn.style.display = 'none';
+        }
+    }
+
+    renderLinkSearchResults(inputEl.value);
+    modal.style.display = 'flex';
+    inputEl.focus();
+}
+
+function submitLinkModal() {
+    var modal = document.getElementById('link-modal');
+    var inputEl = document.getElementById('link-modal-input');
+    var previewEl = document.getElementById('link-modal-preview');
+    var raw = inputEl ? inputEl.value.trim() : '';
+    var customPreview = previewEl ? previewEl.value.trim() : '';
+    if (!raw) {
+        showToast('Inserisci o seleziona una destinazione per il link.');
+        return;
+    }
+
+    var converted = convertMoves(raw);
+    var newContent = 'link: ' + converted;
+    var resolved = resolveLinkTarget(newContent);
+    if (!resolved || !resolved.targetObj) {
+        showToast('Cartella di destinazione non trovata.');
+        return;
+    }
+    if (JSON.stringify(resolved.fullPath) === JSON.stringify(pathNameStack)) {
+        showToast('Non puoi creare un link verso la stessa cartella.');
+        return;
+    }
+
+    if (editingLinkTargetObj) {
+        editingLinkTargetObj.name = converted;
+        editingLinkTargetObj.content = newContent;
+        editingLinkTargetObj.preview = customPreview;
+        editingLinkTargetObj = null;
+        if (modal) modal.style.display = 'none';
+        saveFileSystemToServer();
+        displayFileSystem();
+    } else {
+        if (modal) modal.style.display = 'none';
+        createFolder(4, raw, customPreview || null);
+    }
+}
+
+(function initLinkModal() {
+    var modal = document.getElementById('link-modal');
+    var inputEl = document.getElementById('link-modal-input');
+    var btnCancel = document.getElementById('link-modal-cancel');
+    var btnConfirm = document.getElementById('link-modal-confirm');
+    if (!modal || !inputEl || !btnCancel || !btnConfirm) return;
+
+    function closeModal() {
+        editingLinkTargetObj = null;
+        modal.style.display = 'none';
+    }
+
+    btnCancel.addEventListener('click', closeModal);
+    btnConfirm.addEventListener('click', submitLinkModal);
+    modal.addEventListener('click', function(e) {
+        if (e.target === modal) closeModal();
+    });
+    inputEl.addEventListener('input', function() {
+        renderLinkSearchResults(inputEl.value);
+    });
+    inputEl.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') closeModal();
+        else if (e.key === 'Enter') {
+            e.preventDefault();
+            submitLinkModal();
+        }
+    });
+})();
 
 let moves = "1. e4 e5 2. Nf3";
 console.log(convertMoves(moves));  // Stampa: "e4-e5-Nf3"
@@ -353,6 +628,12 @@ document.getElementById('file-export-pgn').addEventListener('click', exportPGN);
 //document.getElementById('import-suggestion').addEventListener('click', importSuggestion);
 document.getElementById('file-delete-context').addEventListener('click', deleteObj);
 document.getElementById('file-rename-context').addEventListener('click', renameObj);
+document.getElementById('file-copy-link').addEventListener('click', copyFolderLink);
+document.getElementById('file-edit-link').addEventListener('click', function() {
+    if (selectedObj && selectedObj.content && selectedObj.content.startsWith('link:')) {
+        openLinkModal(selectedObj);
+    }
+});
 document.getElementById('rename-context').addEventListener('click', renameObj);
 document.getElementById('submenu-import-pgn').addEventListener('click', importPGN);
 document.getElementById('submenu-lichess-user').addEventListener('click', setLichessNickname);
@@ -854,6 +1135,11 @@ function convertHtmlToTextarea(htmlContent) {
 
 function showFolderContextMenu(x, y) {
     var contextMenu = document.getElementById('file-context-menu');
+    var isSelectedLink = Boolean(selectedObj && selectedObj.content && selectedObj.content.startsWith('link:'));
+    var editLinkEl = document.getElementById('file-edit-link');
+    var renameEl = document.getElementById('file-rename-context');
+    if (editLinkEl) editLinkEl.style.display = isSelectedLink ? 'block' : 'none';
+    if (renameEl) renameEl.style.display = isSelectedLink ? 'none' : 'block';
     //var contextMenu = document.getElementById('folder-context-menu');
     contextMenu.style.top = y + 'px';
     contextMenu.style.left = x + 'px';
@@ -1087,7 +1373,7 @@ function changePreview() {
 
 
 document.addEventListener('contextmenu', function(e) {
-    if (e.target.closest('#pgn-modal')) return;
+    if (e.target.closest('#pgn-modal, #link-modal')) return;
     if (e.target.closest('#chess-board-wrapper')) {
         e.preventDefault();
         hideContextMenu();
@@ -1369,10 +1655,7 @@ function displayFileSystem() {
                             showToast('Cartella di destinazione del link non trovata.');
                             return;
                         }
-                        pathNameStack = linkTargetPath.slice();
-                        oppositeColor = pathNameStack[1] === Black ? White : Black;
-                        syncBoardToPath();
-                        displayFileSystem();
+                        followLink(linkTargetPath);
                         return;
                     }
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
@@ -1381,24 +1664,22 @@ function displayFileSystem() {
                     }
                     pathNameStack.push(obj.name);
                     displayFileSystem();
-
-                    /*
-                    if(!obj.name.includes("#")){
-                        movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true);
-                        chessboardHistory.push(JSON.stringify(chessPieces));
-                        pathNameStack.push(obj.name);
-                        displayFileSystem();
-                    }
-                    */
-
-                    /*
-                    if (pathNameStack.length === 2 && (obj.name === 'Bianchi' || obj.name === 'White')) {
-                        n = 0;
-                    } else if (pathNameStack.length === 2 && (obj.name === 'Neri' || obj.name === 'Black')) {
-                        n = 0;
-                    }
-                    */
                 });
+
+                if (isLink) {
+                    objDiv.classList.add('link-folder');
+                    var badge = document.createElement('div');
+                    badge.className = 'link-badge';
+                    if (linkTargetPath) {
+                        badge.textContent = '↪';
+                        objDiv.title = 'Link → ' + formatFullPathAsPgn(linkTargetPath, true);
+                    } else {
+                        objDiv.classList.add('link-broken');
+                        badge.textContent = '!';
+                        objDiv.title = 'Link non valido: ' + originalObj.content.slice(5).trim();
+                    }
+                    objDiv.appendChild(badge);
+                }
             }
 
             objDiv.appendChild(previewDiv);
@@ -1555,6 +1836,17 @@ function goBack() {
         document.body.removeChild(textarea);
         writingActive = false;
     }
+
+    if (linkReturnStack.length > 0 && JSON.stringify(pathNameStack) === JSON.stringify(linkReturnStack[linkReturnStack.length - 1].jumpedTo)) {
+        var linkOrigin = linkReturnStack.pop();
+        selectedPieceId = null;
+        pathNameStack = linkOrigin.returnTo.slice();
+        oppositeColor = pathNameStack[1] === Black ? White : Black;
+        syncBoardToPath();
+        displayFileSystem();
+        return;
+    }
+
     if(pathNameStack.length === 2){
         console.log("return to first folder html page");
         pathNameStack.pop();
@@ -1968,6 +2260,26 @@ function executeBoardMove(piece, toCellId) {
         }
         var jsonPathNameStack = JSON.stringify(pathNameStack);
         var matchedFolderName = findMatchingFolderName(reverse_move, jsonPathNameStack);
+        var hasDirectFolder = fileSystem.some(o => o.name === matchedFolderName && JSON.stringify(o.path) === jsonPathNameStack && !(o.content && o.content.startsWith('link:')));
+        if (!hasDirectFolder && !rec) {
+            var cleanRev = reverse_move.replace(/[+#]/g, '');
+            var matchingLink = fileSystem.find(o => {
+                if (o.type !== 'folder' || !o.content || !o.content.startsWith('link:') || JSON.stringify(o.path) !== jsonPathNameStack) return false;
+                var res = resolveLinkTarget(o.content);
+                if (!res || !res.targetObj) return false;
+                var tName = res.targetObj.name;
+                return tName === reverse_move
+                    || tName.replace(/[\[\]*]/g, '') === reverse_move
+                    || tName.replace(/[\[\]*+#]/g, '') === cleanRev;
+            });
+            if (matchingLink) {
+                var resolvedLink = resolveLinkTarget(matchingLink.content);
+                if (resolvedLink && resolvedLink.targetObj) {
+                    followLink(resolvedLink.fullPath);
+                    return;
+                }
+            }
+        }
         if (rec && recMoves.length > 0) {
             recMoves[recMoves.length - 1] = matchedFolderName;
         }
@@ -1975,7 +2287,7 @@ function executeBoardMove(piece, toCellId) {
     }
 }
 
-var activeAnnotationColor = 'green';
+var activeAnnotationColor = 'red';
 var arrowDragStart = null;
 var arrowDragCurrent = null;
 
