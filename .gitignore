@@ -3,3 +3,4 @@ __pycache__/
 server/__pycache__/
 server/Manager/
 server/static/DBChess/filesystem.txt
+full_rel_no-pause.bat.lnk

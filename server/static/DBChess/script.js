@@ -156,7 +156,7 @@ function defaultPieces(){
 function registerMoves(){
     document.getElementById('rec').style.display = 'none';
     document.getElementById('stop-rec').style.display = 'block';
-    rec = pathNameStack.slice();
+    rec = resolveStoragePath(pathNameStack);
     recMoves = [];
     recAnnotations = {};
 }
@@ -223,13 +223,16 @@ function createFile() {
     if(previewName == null || previewName == ""){
         return;
     }
-    var file = new Obj(fileName, 'file', previewName,'',pathNameStack.slice());
+    var file = new Obj(fileName, 'file', previewName,'',resolveStoragePath(pathNameStack));
     fileSystem.push(file);
     saveFileSystemToServer();
     displayFileSystem();
 }
 
-function createFolder(type = 0,name = null, preview = null, path = pathNameStack.slice(),needToSave = true) {
+function createFolder(type = 0,name = null, preview = null, path = null,needToSave = true, linkTarget = null) {
+    if (path == null) {
+        path = resolveStoragePath(pathNameStack);
+    }
     if(type === 0){     //normal folder
         if(name === null || name === ""){
             name = prompt("Inserisci il nome della cartella:");
@@ -273,12 +276,13 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
     else if(type === 4){       //link folder
         
         console.log("create link");
-        if(name === null || name.trim() === ""){
+        var targetInput = linkTarget !== null ? linkTarget : name;
+        if(targetInput === null || targetInput.trim() === ""){
             return;
         }
-        var converted = convertMoves(name);
+        var converted = convertMoves(targetInput);
         content = 'link: ' + converted;
-        var resolvedLink = resolveLinkTarget(content);
+        var resolvedLink = resolveLinkTarget(content, path[1]);
         if(!resolvedLink || !resolvedLink.targetObj){
             showToast('Cartella di destinazione non trovata.');
             return;
@@ -287,11 +291,12 @@ function createFolder(type = 0,name = null, preview = null, path = pathNameStack
             showToast('Non puoi creare un link verso la stessa cartella.');
             return;
         }
-        if (fileSystem.some(f => f.type === 'folder' && f.content === content && JSON.stringify(f.path) === JSON.stringify(path))) {
+        var moveName = (linkTarget !== null && name && name.trim() !== "") ? name.trim() : resolvedLink.targetObj.name;
+        if (fileSystem.some(f => f.type === 'folder' && f.content === content && f.name === moveName && JSON.stringify(f.path) === JSON.stringify(path))) {
             showToast('Un link verso questa destinazione esiste già qui.');
             return;
         }
-        name = converted;
+        name = moveName;
         console.log("content",content);
     }
 
@@ -359,6 +364,32 @@ function resolveLinkTarget(content, baseColor = null) {
     var targetName = fullPath[fullPath.length - 1];
     var targetObj = fileSystem.find(o => o.name === targetName && JSON.stringify(o.path) === JSON.stringify(targetPath));
     return { targetObj: targetObj || null, fullPath: fullPath };
+}
+
+function resolveStoragePath(logicalPath) {
+    if (!Array.isArray(logicalPath) || logicalPath.length <= 2) {
+        return Array.isArray(logicalPath) ? logicalPath.slice() : ['root'];
+    }
+    var current = logicalPath.slice(0, 2);
+    var visited = new Set();
+    for (var i = 2; i < logicalPath.length; i++) {
+        var step = logicalPath[i];
+        var currentJson = JSON.stringify(current);
+        var folder = fileSystem.find(o => o.type === 'folder' && o.name === step && JSON.stringify(o.path) === currentJson);
+        if (folder && folder.content && folder.content.startsWith('link:')) {
+            var resolved = resolveLinkTarget(folder.content, current[1]);
+            if (resolved && resolved.targetObj) {
+                var targetKey = JSON.stringify(resolved.fullPath);
+                if (!visited.has(targetKey)) {
+                    visited.add(targetKey);
+                    current = resolved.fullPath.slice();
+                    continue;
+                }
+            }
+        }
+        current.push(step);
+    }
+    return current;
 }
 
 function formatFullPathAsPgn(fullPath, includeColor = false) {
@@ -494,6 +525,7 @@ function renderLinkSearchResults(query) {
 function openLinkModal(linkObj = null) {
     var modal = document.getElementById('link-modal');
     var titleEl = document.getElementById('link-modal-title');
+    var nameEl = document.getElementById('link-modal-name');
     var inputEl = document.getElementById('link-modal-input');
     var previewEl = document.getElementById('link-modal-preview');
     var copiedBtn = document.getElementById('link-modal-use-copied');
@@ -508,11 +540,16 @@ function openLinkModal(linkObj = null) {
     titleEl.textContent = linkObj ? 'Modifica Link' : 'Nuovo Link';
     if (linkObj && linkObj.content && linkObj.content.startsWith('link:')) {
         var resolved = resolveLinkTarget(linkObj.content);
+        if (nameEl) {
+            var isLegacyLongName = linkObj.name && linkObj.name.includes('-') && linkObj.name !== 'O-O' && linkObj.name !== 'O-O-O';
+            nameEl.value = isLegacyLongName && resolved && resolved.targetObj ? resolved.targetObj.name : (linkObj.name || '');
+        }
         inputEl.value = resolved
             ? ((resolved.fullPath[1] === pathNameStack[1] ? '' : resolved.fullPath[1] + ' ') + formatFullPathAsPgn(resolved.fullPath, false)).trim()
             : linkObj.content.slice(5).trim();
         previewEl.value = linkObj.preview || '';
     } else {
+        if (nameEl) nameEl.value = '';
         inputEl.value = '';
         previewEl.value = '';
     }
@@ -525,7 +562,7 @@ function openLinkModal(linkObj = null) {
             copiedBtn.onclick = function() {
                 inputEl.value = copied.linkStr;
                 renderLinkSearchResults(inputEl.value);
-                inputEl.focus();
+                (nameEl && !nameEl.value.trim() ? nameEl : inputEl).focus();
             };
         } else {
             copiedBtn.style.display = 'none';
@@ -534,13 +571,15 @@ function openLinkModal(linkObj = null) {
 
     renderLinkSearchResults(inputEl.value);
     modal.style.display = 'flex';
-    inputEl.focus();
+    (nameEl || inputEl).focus();
 }
 
 function submitLinkModal() {
     var modal = document.getElementById('link-modal');
+    var nameEl = document.getElementById('link-modal-name');
     var inputEl = document.getElementById('link-modal-input');
     var previewEl = document.getElementById('link-modal-preview');
+    var moveName = nameEl ? nameEl.value.trim() : '';
     var raw = inputEl ? inputEl.value.trim() : '';
     var customPreview = previewEl ? previewEl.value.trim() : '';
     if (!raw) {
@@ -548,20 +587,22 @@ function submitLinkModal() {
         return;
     }
 
+    var effectivePath = resolveStoragePath(pathNameStack);
     var converted = convertMoves(raw);
     var newContent = 'link: ' + converted;
-    var resolved = resolveLinkTarget(newContent);
+    var resolved = resolveLinkTarget(newContent, effectivePath[1]);
     if (!resolved || !resolved.targetObj) {
         showToast('Cartella di destinazione non trovata.');
         return;
     }
-    if (JSON.stringify(resolved.fullPath) === JSON.stringify(pathNameStack)) {
+    if (JSON.stringify(resolved.fullPath) === JSON.stringify(effectivePath)) {
         showToast('Non puoi creare un link verso la stessa cartella.');
         return;
     }
+    var finalName = moveName || resolved.targetObj.name;
 
     if (editingLinkTargetObj) {
-        editingLinkTargetObj.name = converted;
+        editingLinkTargetObj.name = finalName;
         editingLinkTargetObj.content = newContent;
         editingLinkTargetObj.preview = customPreview;
         editingLinkTargetObj = null;
@@ -570,12 +611,13 @@ function submitLinkModal() {
         displayFileSystem();
     } else {
         if (modal) modal.style.display = 'none';
-        createFolder(4, raw, customPreview || null);
+        createFolder(4, finalName, customPreview || null, effectivePath, true, raw);
     }
 }
 
 (function initLinkModal() {
     var modal = document.getElementById('link-modal');
+    var nameEl = document.getElementById('link-modal-name');
     var inputEl = document.getElementById('link-modal-input');
     var btnCancel = document.getElementById('link-modal-cancel');
     var btnConfirm = document.getElementById('link-modal-confirm');
@@ -594,13 +636,15 @@ function submitLinkModal() {
     inputEl.addEventListener('input', function() {
         renderLinkSearchResults(inputEl.value);
     });
-    inputEl.addEventListener('keydown', function(e) {
+    var handleKeydown = function(e) {
         if (e.key === 'Escape') closeModal();
         else if (e.key === 'Enter') {
             e.preventDefault();
             submitLinkModal();
         }
-    });
+    };
+    inputEl.addEventListener('keydown', handleKeydown);
+    if (nameEl) nameEl.addEventListener('keydown', handleKeydown);
 })();
 
 let moves = "1. e4 e5 2. Nf3";
@@ -944,7 +988,7 @@ function importSuggestion(content = null, path = null, silent = false, pendingAn
     var preview = null;
     var match = null;
     if (path == null){
-        var path = pathNameStack.slice();
+        var path = resolveStoragePath(pathNameStack);
     }
 
     if(path[1] === White){
@@ -1402,7 +1446,7 @@ document.addEventListener('contextmenu', function(e) {
             
 
 
-            targetPath = JSON.stringify(pathNameStack.slice());
+            targetPath = JSON.stringify(resolveStoragePath(pathNameStack));
 
             //console.log("target name", targetName);
             //console.log("target path", targetPath);
@@ -1502,120 +1546,89 @@ function displayFileSystem() {
             }
     }
     calcOppositePathNameStack();
-    //console.log("oppositePathNameStack", oppositePathNameStack);
-    //console.log("pathNameStack", JSON.stringify(pathNameStack));
+    var effectivePath = resolveStoragePath(pathNameStack);
+    var effectivePathJson = JSON.stringify(effectivePath);
+    var effectiveOppositePath = resolveStoragePath(oppositePathNameStack);
+    var effectiveOppositePathJson = JSON.stringify(effectiveOppositePath);
     fileSystem.forEach(obj => {
-        if (JSON.stringify(obj.path) === JSON.stringify(pathNameStack)) {
+        if (JSON.stringify(obj.path) === effectivePathJson) {
             const originalObj = obj;
             let isLink = obj.type === 'folder' && obj.content && obj.content.startsWith('link:');
             let linkTargetPath = null;
+            let resolvedTargetObj = null;
             if (isLink) {
-                let resolved = resolveLinkTarget(obj.content);
+                let resolved = resolveLinkTarget(obj.content, effectivePath[1]);
                 if (resolved && resolved.targetObj) {
-                    obj = resolved.targetObj;
+                    resolvedTargetObj = resolved.targetObj;
                     linkTargetPath = resolved.fullPath;
                 }
             }
+
+            var isLegacyLinkName = isLink && originalObj.name.includes('-') && originalObj.name !== 'O-O' && originalObj.name !== 'O-O-O';
+            var displayMoveName = (isLegacyLinkName && resolvedTargetObj) ? resolvedTargetObj.name : originalObj.name;
+            var isOwnTurnMove = (pathNameStack[1] === White && pathNameStack.length % 2 === 0) || (pathNameStack[1] === Black && pathNameStack.length % 2 === 1);
+            var treatAsSuggestion = originalObj.content === 'suggestion' || (isLink && isOwnTurnMove);
 
             const objDiv = document.createElement('div');
             objDiv.dataset.objId = originalObj.id;
             objDiv.dataset.objName = originalObj.name;
             const nameDiv = document.createElement('div');
             const previewDiv = document.createElement('div');
-            previewDiv.textContent = originalObj.preview || obj.preview || (isLink && !linkTargetPath ? '(link non trovato)' : '');
+            previewDiv.textContent = originalObj.preview || (resolvedTargetObj ? resolvedTargetObj.preview : '') || (isLink && !linkTargetPath ? '(link non trovato)' : '');
 
             if(pathNameStack.length % 2 === 0)
-                nameDiv.textContent = (pathNameStack.length/2).toString() + '. ' + obj.name;
+                nameDiv.textContent = (pathNameStack.length/2).toString() + '. ' + displayMoveName;
             else
-                nameDiv.textContent = obj.name
+                nameDiv.textContent = displayMoveName;
 
-            if (obj.type === 'file') {
+            if (originalObj.type === 'file') {
                 objDiv.className = 'file-icon';
                 nameDiv.className = 'name file-name';
-                
-                //const previewDiv = document.createElement('div');
                 previewDiv.className = 'file-preview';
-
-                /*
-                previewDiv.addEventListener('contextmenu', function(e) {
-                    e.stopPropagation();
-                });
-                */
-                //objDiv.appendChild(previewDiv);
-                
                 objDiv.addEventListener('click', function() {
-                    //console.log("is file");
                     inFile = true;
-                    selectedObj = obj;
-                    pathNameStack.push(obj.name);
-                    displayFileContent(obj);
+                    selectedObj = originalObj;
+                    pathNameStack.push(originalObj.name);
+                    displayFileContent(originalObj);
                 });
 
-            } else if (obj.type === 'folder') {
+            } else if (originalObj.type === 'folder') {
 
-                //console.log("pathNameStack.length", pathNameStack.length);
-
-
-                //if (pathNameStack.length === 1 && (obj.name === 'Bianchi' || obj.name === 'White')) {
-                if (pathNameStack.length === 1 && obj.name === White) {
-                    //objDiv.className = 'folder-icon-white';
+                if (pathNameStack.length === 1 && originalObj.name === White) {
                     objDiv.className = 'folder-special-white';
-                    //objDiv.className = 'folder-icon-special-white';
                 }
-                //else if (pathNameStack.length === 1 && (obj.name === 'Neri' || obj.name === 'Black')) {
-                else if (pathNameStack.length === 1 && obj.name === Black) {
-                    //objDiv.className = 'folder-icon-black';
+                else if (pathNameStack.length === 1 && originalObj.name === Black) {
                     objDiv.className = 'folder-special-black';
-                    //objDiv.className = 'folder-icon-special-black';
                 }else{
-                    /*
-                    //if ((pathNameStack.length + n) % 2 === 0) {
-                    if (pathNameStack.length % 2 === 0) {
-                        if (obj.content === 'suggestion')
-                            objDiv.className = 'folder-icon-white suggestion-icon-white';
-                        else
-                            objDiv.className = 'folder-icon-white';
-                    }else {
-                        if (obj.content === 'suggestion')
-                            objDiv.className += 'folder-icon-black suggestion-icon-black';
-                        else
-                            objDiv.className = 'folder-icon-black';
-                    }
-                    */
-
                     var objclass = 'folder-icon';
                     if(pathNameStack.length % 2 === 0){
                         objclass += '-white';
                     }else{
                         objclass += '-black';
                     }
-                    if (obj.content === 'suggestion'){
+                    if (treatAsSuggestion){
                         objclass += ' suggestion-icon-';
 
-                        var firstchar = obj.name[0];
+                        var firstchar = displayMoveName[0];
                         if(!isNaN(firstchar)){
-                            var indice = obj.name.indexOf(" ");
+                            var indice = displayMoveName.indexOf(" ");
                             if (indice !== -1) {
-                                firstchar = obj.name[indice + 1];
+                                firstchar = displayMoveName[indice + 1];
                             } else {
-                                indice = obj.name.indexOf(".");
+                                indice = displayMoveName.indexOf(".");
                                 if (indice !== -1)
-                                    firstchar = obj.name[indice + 1];
+                                    firstchar = displayMoveName[indice + 1];
                                 else
-                                    firstchar = obj.name[0];
+                                    firstchar = displayMoveName[0];
                             }
                         }
-                        
-                        //console.log("firstchar",firstchar)
-                        //console.log("obj.name[0]", obj.name[0])
-                        //console.log("dictionaryDigitToChessPiece[obj.name[0]]-", dictionaryDigitToChessPiece[obj.name[0]])
 
                         if(dictionaryDigitToChessPiece[firstchar] !== undefined)
                             objclass += dictionaryDigitToChessPiece[firstchar];
                         else
                             objclass += "pawn";
 
-                        if(obj.name.includes("#"))
+                        if(displayMoveName.includes("#"))
                             objclass += "-mate";
 
                         if(pathNameStack.length % 2 === 0){
@@ -1624,29 +1637,17 @@ function displayFileSystem() {
                             objclass += '-black';
                         }
                     }
-                    
-                    
-                    //console.log("objclass", objclass)
+
                     objDiv.className = objclass;
 
                     nameDiv.className = 'name folder-name';
                     previewDiv.className = 'folder-preview';
 
-                    if (obj.content === 'suggestion'){
+                    if (treatAsSuggestion){
                         nameDiv.className = 'name suggestion-name';
                         previewDiv.className = 'suggestion-preview';
                     }
-
-                    //console.log("nameDiv.className", nameDiv.className)
                 }
-               
-                 /*
-                if (obj.content === 'suggestion') {
-                    objDiv.className = 'suggestion-icon-white';
-                    nameDiv.className = 'suggestion-name';
-                    console.log("suggestion", obj.name);  
-                }
-                    */
 
                 objDiv.addEventListener('click', () => {
                     selectedPieceId = null;
@@ -1655,45 +1656,48 @@ function displayFileSystem() {
                             showToast('Cartella di destinazione del link non trovata.');
                             return;
                         }
+                        try {
+                            var moveArg = convertNotation(displayMoveName, (pathNameStack.length) % 2);
+                            if (movePiece(moveArg, true, true)) {
+                                if (rec && recMoves.length > 0) {
+                                    recMoves[recMoves.length - 1] = originalObj.name;
+                                }
+                                pathNameStack.push(originalObj.name);
+                                displayFileSystem();
+                                return;
+                            }
+                        } catch (e) {
+                            // Fallback per link verso posizioni non raggiungibili con una singola mossa legale
+                        }
                         followLink(linkTargetPath);
                         return;
                     }
-                    movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
+                    movePiece(convertNotation(originalObj.name,(pathNameStack.length) % 2),true,true);
                     if (rec && recMoves.length > 0) {
-                        recMoves[recMoves.length - 1] = obj.name;
+                        recMoves[recMoves.length - 1] = originalObj.name;
                     }
-                    pathNameStack.push(obj.name);
+                    pathNameStack.push(originalObj.name);
                     displayFileSystem();
                 });
 
-                if (isLink) {
-                    objDiv.classList.add('link-folder');
+                if (isLink && !linkTargetPath) {
+                    objDiv.classList.add('link-broken');
                     var badge = document.createElement('div');
                     badge.className = 'link-badge';
-                    if (linkTargetPath) {
-                        badge.textContent = '↪';
-                        objDiv.title = 'Link → ' + formatFullPathAsPgn(linkTargetPath, true);
-                    } else {
-                        objDiv.classList.add('link-broken');
-                        badge.textContent = '!';
-                        objDiv.title = 'Link non valido: ' + originalObj.content.slice(5).trim();
-                    }
+                    badge.textContent = '!';
+                    objDiv.title = 'Link non valido: ' + originalObj.content.slice(5).trim();
                     objDiv.appendChild(badge);
                 }
             }
 
             objDiv.appendChild(previewDiv);
             objDiv.appendChild(nameDiv);
-            /*
-            if(obj.type === 'file')
-                objDiv.appendChild(previewDiv);
-            */
             fragment.appendChild(objDiv);
-            shownObjs.push(obj.name);
+            shownObjs.push(displayMoveName);
         }
     });
     fileSystem.forEach(obj => {
-        if (JSON.stringify(obj.path) === JSON.stringify(oppositePathNameStack)){
+        if (JSON.stringify(obj.path) === effectiveOppositePathJson){
             //needToShowWarning(obj.path)
             //if(obj.type === "folder" && (obj.content === "suggestion" || isSubset(startingInWarning,pathNameStack))){
             //if(obj.type === "folder" && (obj.content === "suggestion" || suggestionInYourPath(obj.path))){
@@ -1989,10 +1993,12 @@ function displayPath() {
 
     for (var i = 2; i < pathNameStack.length; i++) {
 
-        selObj = fileSystem.find(obj => obj.name === pathNameStack[i] && JSON.stringify(obj.path) === JSON.stringify(pathNameStack.slice(0,i)));
+        var resolvedPrefix = resolveStoragePath(pathNameStack.slice(0, i));
+        selObj = fileSystem.find(obj => obj.name === pathNameStack[i] && JSON.stringify(obj.path) === JSON.stringify(resolvedPrefix));
         if(!selObj){
             calcOppositePathNameStack();
-            selObj = fileSystem.find(obj => obj.name === oppositePathNameStack[i] && JSON.stringify(obj.path) === JSON.stringify(oppositePathNameStack.slice(0,i)));
+            var resolvedOppPrefix = resolveStoragePath(oppositePathNameStack.slice(0, i));
+            selObj = fileSystem.find(obj => obj.name === oppositePathNameStack[i] && JSON.stringify(obj.path) === JSON.stringify(resolvedOppPrefix));
         }
         //console.error("displaypath, path",JSON.stringify(pathNameStack));
         //console.error("displaypath, name",pathNameStack[i]);
@@ -2258,28 +2264,8 @@ function executeBoardMove(piece, toCellId) {
             reverse_move = reverseConvertNotation(piece, toCellId, eat === 'true', promotion);
             movePiece([piece, piece.position + '-' + toCellId.toString() + '-' + eat + (promotion ? '-' + promotion : '')], true, true);
         }
-        var jsonPathNameStack = JSON.stringify(pathNameStack);
-        var matchedFolderName = findMatchingFolderName(reverse_move, jsonPathNameStack);
-        var hasDirectFolder = fileSystem.some(o => o.name === matchedFolderName && JSON.stringify(o.path) === jsonPathNameStack && !(o.content && o.content.startsWith('link:')));
-        if (!hasDirectFolder && !rec) {
-            var cleanRev = reverse_move.replace(/[+#]/g, '');
-            var matchingLink = fileSystem.find(o => {
-                if (o.type !== 'folder' || !o.content || !o.content.startsWith('link:') || JSON.stringify(o.path) !== jsonPathNameStack) return false;
-                var res = resolveLinkTarget(o.content);
-                if (!res || !res.targetObj) return false;
-                var tName = res.targetObj.name;
-                return tName === reverse_move
-                    || tName.replace(/[\[\]*]/g, '') === reverse_move
-                    || tName.replace(/[\[\]*+#]/g, '') === cleanRev;
-            });
-            if (matchingLink) {
-                var resolvedLink = resolveLinkTarget(matchingLink.content);
-                if (resolvedLink && resolvedLink.targetObj) {
-                    followLink(resolvedLink.fullPath);
-                    return;
-                }
-            }
-        }
+        var effectivePathJson = JSON.stringify(resolveStoragePath(pathNameStack));
+        var matchedFolderName = findMatchingFolderName(reverse_move, effectivePathJson);
         if (rec && recMoves.length > 0) {
             recMoves[recMoves.length - 1] = matchedFolderName;
         }
@@ -2300,13 +2286,15 @@ function getAnnotationColorFromEvent(e) {
 
 function getCurrentMoveObj() {
     if (pathNameStack.length < 2) return null;
-    var name = pathNameStack[pathNameStack.length - 1];
-    var parentPath = JSON.stringify(pathNameStack.slice(0, -1));
+    var effectivePath = resolveStoragePath(pathNameStack);
+    var name = effectivePath[effectivePath.length - 1];
+    var parentPath = JSON.stringify(effectivePath.slice(0, -1));
     var obj = fileSystem.find(o => o.name === name && JSON.stringify(o.path) === parentPath);
     if (!obj && pathNameStack.length > 2) {
         calcOppositePathNameStack();
-        var oppName = oppositePathNameStack[oppositePathNameStack.length - 1];
-        var oppParent = JSON.stringify(oppositePathNameStack.slice(0, -1));
+        var effectiveOpp = resolveStoragePath(oppositePathNameStack);
+        var oppName = effectiveOpp[effectiveOpp.length - 1];
+        var oppParent = JSON.stringify(effectiveOpp.slice(0, -1));
         obj = fileSystem.find(o => o.name === oppName && JSON.stringify(o.path) === oppParent);
     }
     return obj || null;
@@ -2376,7 +2364,7 @@ function renderAnnotations(previewArrow) {
     var currentObj = getCurrentMoveObj();
     var annotations = currentObj && currentObj.annotations ? currentObj.annotations : null;
     if (!annotations && rec) {
-        annotations = recAnnotations[JSON.stringify(pathNameStack)] || null;
+        annotations = recAnnotations[JSON.stringify(resolveStoragePath(pathNameStack))] || null;
     }
     if (annotations) {
         if (Array.isArray(annotations.squares)) {
@@ -2412,7 +2400,7 @@ function ensureMoveAnnotations() {
         return { annotations: obj.annotations, obj: obj, isDraft: false };
     }
     if (rec) {
-        var key = JSON.stringify(pathNameStack);
+        var key = JSON.stringify(resolveStoragePath(pathNameStack));
         if (!recAnnotations[key]) {
             recAnnotations[key] = { arrows: [], squares: [] };
         }
@@ -2482,7 +2470,7 @@ function clearCurrentAnnotations() {
         return;
     }
     if (rec) {
-        delete recAnnotations[JSON.stringify(pathNameStack)];
+        delete recAnnotations[JSON.stringify(resolveStoragePath(pathNameStack))];
     }
     renderAnnotations();
 }
