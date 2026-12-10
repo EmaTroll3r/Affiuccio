@@ -70,6 +70,7 @@ var incellsOn = [];
 var selectedPieceId = null;
 var rec = false;
 var recMoves = [];
+var recAnnotations = {};
 //var rechargedPage = true;
 
 var chessPieces = [
@@ -157,18 +158,22 @@ function registerMoves(){
     document.getElementById('stop-rec').style.display = 'block';
     rec = pathNameStack.slice();
     recMoves = [];
+    recAnnotations = {};
 }
 
 function stopRegisterMoves(){
     document.getElementById('rec').style.display = 'block';
     document.getElementById('stop-rec').style.display = 'none';
     console.log(recMoves.join('-'));
+    var pendingAnnotations = recAnnotations;
     if(confirm('Do you want to create ' + recMoves.join('-') + ' ?')){
         var encodedRecMoves = recMoves.map(m => m.replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O')).join('-');
-        importSuggestion(encodedRecMoves,rec.slice());
+        importSuggestion(encodedRecMoves, rec.slice(), false, pendingAnnotations);
     }
     rec = false;
     recMoves = [];
+    recAnnotations = {};
+    renderAnnotations();
 }
 
 function importFileContent() {
@@ -653,7 +658,7 @@ function exportPGN() {
     return pgn;
 }
 
-function importSuggestion(content = null, path = null, silent = false) {
+function importSuggestion(content = null, path = null, silent = false, pendingAnnotations = null) {
     //var n=1;
     var preview = null;
     var match = null;
@@ -688,6 +693,16 @@ function importSuggestion(content = null, path = null, silent = false) {
             obj = obj.replace(/O_O_O/g, "O-O-O").replace(/O_O/g, "O-O");
             //console.log("obj", n%2,obj,preview,path);
             createFolder((n%2)+2,obj,preview,path.slice(),false);
+            if (pendingAnnotations) {
+                var fullPathKey = JSON.stringify(path.concat(obj));
+                var ann = pendingAnnotations[fullPathKey];
+                if (ann && ((ann.arrows && ann.arrows.length > 0) || (ann.squares && ann.squares.length > 0))) {
+                    var targetFolder = fileSystem.find(f => f.name === obj && JSON.stringify(f.path) === JSON.stringify(path));
+                    if (targetFolder) {
+                        targetFolder.annotations = ann;
+                    }
+                }
+            }
             path.push(obj);
             n++;
         }catch(e){
@@ -2048,6 +2063,9 @@ function renderAnnotations(previewArrow) {
 
     var currentObj = getCurrentMoveObj();
     var annotations = currentObj && currentObj.annotations ? currentObj.annotations : null;
+    if (!annotations && rec) {
+        annotations = recAnnotations[JSON.stringify(pathNameStack)] || null;
+    }
     if (annotations) {
         if (Array.isArray(annotations.squares)) {
             annotations.squares.forEach(function(sq) {
@@ -2073,30 +2091,46 @@ function renderAnnotations(previewArrow) {
 
 function ensureMoveAnnotations() {
     var obj = getCurrentMoveObj();
-    if (!obj) {
-        showToast('Salva prima questa mossa nel database per memorizzare frecce e caselle.');
-        return null;
+    if (obj) {
+        if (!obj.annotations) {
+            obj.annotations = { arrows: [], squares: [] };
+        }
+        if (!Array.isArray(obj.annotations.arrows)) obj.annotations.arrows = [];
+        if (!Array.isArray(obj.annotations.squares)) obj.annotations.squares = [];
+        return { annotations: obj.annotations, obj: obj, isDraft: false };
     }
-    if (!obj.annotations) {
-        obj.annotations = { arrows: [], squares: [] };
+    if (rec) {
+        var key = JSON.stringify(pathNameStack);
+        if (!recAnnotations[key]) {
+            recAnnotations[key] = { arrows: [], squares: [] };
+        }
+        return { annotations: recAnnotations[key], draftKey: key, isDraft: true };
     }
-    if (!Array.isArray(obj.annotations.arrows)) obj.annotations.arrows = [];
-    if (!Array.isArray(obj.annotations.squares)) obj.annotations.squares = [];
-    return obj;
+    showToast('Salva prima questa mossa nel database per memorizzare frecce e caselle.');
+    return null;
 }
 
-function cleanupAndSaveAnnotations(obj) {
-    if (obj.annotations && obj.annotations.arrows.length === 0 && obj.annotations.squares.length === 0) {
-        delete obj.annotations;
+function cleanupAndSaveAnnotations(holder) {
+    var ann = holder.annotations;
+    var isEmpty = ann.arrows.length === 0 && ann.squares.length === 0;
+    if (holder.isDraft) {
+        if (isEmpty) {
+            delete recAnnotations[holder.draftKey];
+        }
+        renderAnnotations();
+        return;
+    }
+    if (isEmpty) {
+        delete holder.obj.annotations;
     }
     renderAnnotations();
     saveFileSystemToServer(true);
 }
 
 function toggleSquareHighlight(square, color) {
-    var obj = ensureMoveAnnotations();
-    if (!obj) return;
-    var squares = obj.annotations.squares;
+    var holder = ensureMoveAnnotations();
+    if (!holder) return;
+    var squares = holder.annotations.squares;
     var idx = squares.findIndex(s => s.square === square);
     if (idx !== -1) {
         if (squares[idx].color === color) {
@@ -2107,13 +2141,13 @@ function toggleSquareHighlight(square, color) {
     } else {
         squares.push({ square: square, color: color });
     }
-    cleanupAndSaveAnnotations(obj);
+    cleanupAndSaveAnnotations(holder);
 }
 
 function toggleArrow(fromSq, toSq, color) {
-    var obj = ensureMoveAnnotations();
-    if (!obj) return;
-    var arrows = obj.annotations.arrows;
+    var holder = ensureMoveAnnotations();
+    if (!holder) return;
+    var arrows = holder.annotations.arrows;
     var idx = arrows.findIndex(a => a.from === fromSq && a.to === toSq);
     if (idx !== -1) {
         if (arrows[idx].color === color) {
@@ -2124,18 +2158,21 @@ function toggleArrow(fromSq, toSq, color) {
     } else {
         arrows.push({ from: fromSq, to: toSq, color: color });
     }
-    cleanupAndSaveAnnotations(obj);
+    cleanupAndSaveAnnotations(holder);
 }
 
 function clearCurrentAnnotations() {
     var obj = getCurrentMoveObj();
-    if (!obj || !obj.annotations) {
+    if (obj && obj.annotations) {
+        delete obj.annotations;
         renderAnnotations();
+        saveFileSystemToServer(true);
         return;
     }
-    delete obj.annotations;
+    if (rec) {
+        delete recAnnotations[JSON.stringify(pathNameStack)];
+    }
     renderAnnotations();
-    saveFileSystemToServer(true);
 }
 
 (function initAnnotationControls() {
