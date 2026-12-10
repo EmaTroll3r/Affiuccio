@@ -435,20 +435,92 @@ ul {
     background-color: #000;
     border-radius: 50%;
     pointer-events: none;
+    z-index: 3;
 }
 
 .corners {
+    position: relative;
     width: 100%;
     height: 100%;
     background-image: url('images/corners2.png');
     background-size: cover;
     pointer-events: none;
+    z-index: 3;
 }
 
 #chess-container {
     display: flex;
+    flex-direction: column;
+    align-items: center;
     flex-shrink: 1;
-    
+}
+
+#chess-board-wrapper {
+    position: relative;
+    width: 500px;
+    height: 500px;
+}
+
+#chess-arrows {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10;
+}
+
+#annotation-controls {
+    margin-top: 8px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-family: Arial, sans-serif;
+}
+
+.annot-btn {
+    padding: 5px 12px;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #f5f5f5;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: bold;
+    user-select: none;
+}
+
+.annot-btn.annot-green.active {
+    background: #2e8b3c;
+    color: #fff;
+    border-color: #1f6b2a;
+}
+
+.annot-btn.annot-red.active {
+    background: #cc2b2b;
+    color: #fff;
+    border-color: #9e1c1c;
+}
+
+.annot-btn:hover {
+    filter: brightness(0.95);
+}
+
+#chessBoard td.highlight-green::before,
+#chessBoard td.highlight-red::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+}
+
+#chessBoard td.highlight-green::before {
+    background-color: rgba(46, 175, 58, 0.52);
+}
+
+#chessBoard td.highlight-red::before {
+    background-color: rgba(220, 45, 45, 0.52);
 }
 
 #chessBoard {
@@ -539,6 +611,7 @@ ul {
     width: 50px;
     height: 50px;
     background-size: cover;
+    z-index: 2;
 }
 
 .pawn-white {

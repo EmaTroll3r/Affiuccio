@@ -68,7 +68,15 @@
     </div>
 
     <div id="chess-container">
-        <table id="chessBoard"></table>
+        <div id="chess-board-wrapper">
+            <table id="chessBoard"></table>
+            <svg id="chess-arrows" viewBox="0 0 800 800"></svg>
+        </div>
+        <div id="annotation-controls">
+            <button id="annot-color-green" class="annot-btn annot-green active" type="button" title="Click destro: casella verde | Trascina destro: freccia verde (Shift: rosso)">Verde</button>
+            <button id="annot-color-red" class="annot-btn annot-red" type="button" title="Click destro: casella rossa | Trascina destro: freccia rossa (Shift: verde)">Rosso</button>
+            <button id="annot-clear" class="annot-btn" type="button" title="Rimuovi frecce e caselle colorate di questa mossa">Pulisci</button>
+        </div>
     </div>
 
     <!--<button id="move">Move a piece</button>-->

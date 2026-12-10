@@ -1073,6 +1073,11 @@ function changePreview() {
 
 document.addEventListener('contextmenu', function(e) {
     if (e.target.closest('#pgn-modal')) return;
+    if (e.target.closest('#chess-board-wrapper')) {
+        e.preventDefault();
+        hideContextMenu();
+        return;
+    }
     e.preventDefault();
     const target = e.target.closest('.file-icon, .folder-icon, .folder-icon-white, .folder-icon-black');    
     hideContextMenu();
@@ -1456,6 +1461,7 @@ function displayFileSystem() {
 
     });
     fileSystemDiv.appendChild(fragment);
+    renderAnnotations();
     //console.log("fileSystem", JSON.stringify(fileSystem));
 }
 
@@ -1837,9 +1843,23 @@ function syncBoardToPath() {
     }
     showChessboard(pathNameStack[1]);
     initBoardListeners();
+    renderAnnotations();
 }
 
 function initBoardListeners() {
+    var board = document.getElementById('chessBoard');
+    if (board) {
+        board.addEventListener('mousedown', function(e) {
+            if (e.button === 2) {
+                var td = e.target.closest('#chessBoard td');
+                if (!td) return;
+                e.preventDefault();
+                arrowDragStart = { square: td.id, color: getAnnotationColorFromEvent(e) };
+                arrowDragCurrent = td.id;
+            }
+        });
+    }
+
     var pieces = document.querySelectorAll('.chess-piece');
     pieces.forEach(function(piece) {
         piece.setAttribute('draggable', 'true');
@@ -1939,6 +1959,238 @@ function executeBoardMove(piece, toCellId) {
         goIntoFolder(matchedFolderName);
     }
 }
+
+var activeAnnotationColor = 'green';
+var arrowDragStart = null;
+var arrowDragCurrent = null;
+
+function getAnnotationColorFromEvent(e) {
+    if (e && (e.shiftKey || e.altKey || e.ctrlKey)) {
+        return activeAnnotationColor === 'green' ? 'red' : 'green';
+    }
+    return activeAnnotationColor;
+}
+
+function getCurrentMoveObj() {
+    if (pathNameStack.length < 2) return null;
+    var name = pathNameStack[pathNameStack.length - 1];
+    var parentPath = JSON.stringify(pathNameStack.slice(0, -1));
+    var obj = fileSystem.find(o => o.name === name && JSON.stringify(o.path) === parentPath);
+    if (!obj && pathNameStack.length > 2) {
+        calcOppositePathNameStack();
+        var oppName = oppositePathNameStack[oppositePathNameStack.length - 1];
+        var oppParent = JSON.stringify(oppositePathNameStack.slice(0, -1));
+        obj = fileSystem.find(o => o.name === oppName && JSON.stringify(o.path) === oppParent);
+    }
+    return obj || null;
+}
+
+function getSquareCenterSvg(square) {
+    var file = square.charCodeAt(0) - 97;
+    var rank = parseInt(square[1], 10);
+    var isBlackView = pathNameStack[1] === Black;
+    var col = isBlackView ? (7 - file) : file;
+    var row = isBlackView ? (rank - 1) : (8 - rank);
+    return { x: col * 100 + 50, y: row * 100 + 50 };
+}
+
+function createArrowPolygon(fromSq, toSq, color, isPreview) {
+    var start = getSquareCenterSvg(fromSq);
+    var end = getSquareCenterSvg(toSq);
+    var dx = end.x - start.x;
+    var dy = end.y - start.y;
+    var len = Math.hypot(dx, dy);
+    if (len < 1) return null;
+
+    var ux = dx / len;
+    var uy = dy / len;
+    var px = -uy;
+    var py = ux;
+
+    var sx = start.x + ux * 16;
+    var sy = start.y + uy * 16;
+    var ex = end.x - ux * 12;
+    var ey = end.y - uy * 12;
+    var headLen = Math.min(34, len * 0.45);
+    var bx = ex - ux * headLen;
+    var by = ey - uy * headLen;
+
+    var hw = 9;
+    var aw = 22;
+    var points = [
+        (sx + px * hw) + ',' + (sy + py * hw),
+        (bx + px * hw) + ',' + (by + py * hw),
+        (bx + px * aw) + ',' + (by + py * aw),
+        ex + ',' + ey,
+        (bx - px * aw) + ',' + (by - py * aw),
+        (bx - px * hw) + ',' + (by - py * hw),
+        (sx - px * hw) + ',' + (sy - py * hw)
+    ].join(' ');
+
+    var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    poly.setAttribute('points', points);
+    poly.setAttribute('fill', color === 'red' ? '#c82424' : '#1b8a2f');
+    poly.setAttribute('opacity', isPreview ? '0.5' : '0.82');
+    return poly;
+}
+
+function renderAnnotations(previewArrow) {
+    var tds = document.querySelectorAll('#chessBoard td');
+    tds.forEach(function(td) {
+        td.classList.remove('highlight-green', 'highlight-red');
+    });
+
+    var svg = document.getElementById('chess-arrows');
+    if (svg) {
+        svg.innerHTML = '';
+    }
+
+    var currentObj = getCurrentMoveObj();
+    var annotations = currentObj && currentObj.annotations ? currentObj.annotations : null;
+    if (annotations) {
+        if (Array.isArray(annotations.squares)) {
+            annotations.squares.forEach(function(sq) {
+                var td = document.getElementById(sq.square);
+                if (td) {
+                    td.classList.add(sq.color === 'red' ? 'highlight-red' : 'highlight-green');
+                }
+            });
+        }
+        if (svg && Array.isArray(annotations.arrows)) {
+            annotations.arrows.forEach(function(ar) {
+                var poly = createArrowPolygon(ar.from, ar.to, ar.color, false);
+                if (poly) svg.appendChild(poly);
+            });
+        }
+    }
+
+    if (svg && previewArrow && previewArrow.from && previewArrow.to && previewArrow.from !== previewArrow.to) {
+        var prevPoly = createArrowPolygon(previewArrow.from, previewArrow.to, previewArrow.color, true);
+        if (prevPoly) svg.appendChild(prevPoly);
+    }
+}
+
+function ensureMoveAnnotations() {
+    var obj = getCurrentMoveObj();
+    if (!obj) {
+        showToast('Salva prima questa mossa nel database per memorizzare frecce e caselle.');
+        return null;
+    }
+    if (!obj.annotations) {
+        obj.annotations = { arrows: [], squares: [] };
+    }
+    if (!Array.isArray(obj.annotations.arrows)) obj.annotations.arrows = [];
+    if (!Array.isArray(obj.annotations.squares)) obj.annotations.squares = [];
+    return obj;
+}
+
+function cleanupAndSaveAnnotations(obj) {
+    if (obj.annotations && obj.annotations.arrows.length === 0 && obj.annotations.squares.length === 0) {
+        delete obj.annotations;
+    }
+    renderAnnotations();
+    saveFileSystemToServer(true);
+}
+
+function toggleSquareHighlight(square, color) {
+    var obj = ensureMoveAnnotations();
+    if (!obj) return;
+    var squares = obj.annotations.squares;
+    var idx = squares.findIndex(s => s.square === square);
+    if (idx !== -1) {
+        if (squares[idx].color === color) {
+            squares.splice(idx, 1);
+        } else {
+            squares[idx].color = color;
+        }
+    } else {
+        squares.push({ square: square, color: color });
+    }
+    cleanupAndSaveAnnotations(obj);
+}
+
+function toggleArrow(fromSq, toSq, color) {
+    var obj = ensureMoveAnnotations();
+    if (!obj) return;
+    var arrows = obj.annotations.arrows;
+    var idx = arrows.findIndex(a => a.from === fromSq && a.to === toSq);
+    if (idx !== -1) {
+        if (arrows[idx].color === color) {
+            arrows.splice(idx, 1);
+        } else {
+            arrows[idx].color = color;
+        }
+    } else {
+        arrows.push({ from: fromSq, to: toSq, color: color });
+    }
+    cleanupAndSaveAnnotations(obj);
+}
+
+function clearCurrentAnnotations() {
+    var obj = getCurrentMoveObj();
+    if (!obj || !obj.annotations) {
+        renderAnnotations();
+        return;
+    }
+    delete obj.annotations;
+    renderAnnotations();
+    saveFileSystemToServer(true);
+}
+
+(function initAnnotationControls() {
+    var btnGreen = document.getElementById('annot-color-green');
+    var btnRed = document.getElementById('annot-color-red');
+    var btnClear = document.getElementById('annot-clear');
+
+    if (btnGreen && btnRed) {
+        btnGreen.addEventListener('click', function() {
+            activeAnnotationColor = 'green';
+            btnGreen.classList.add('active');
+            btnRed.classList.remove('active');
+        });
+        btnRed.addEventListener('click', function() {
+            activeAnnotationColor = 'red';
+            btnRed.classList.add('active');
+            btnGreen.classList.remove('active');
+        });
+    }
+    if (btnClear) {
+        btnClear.addEventListener('click', clearCurrentAnnotations);
+    }
+
+    document.addEventListener('mousemove', function(e) {
+        if (!arrowDragStart) return;
+        var td = e.target && e.target.closest ? e.target.closest('#chessBoard td') : null;
+        var hoverSq = td ? td.id : null;
+        if (hoverSq !== arrowDragCurrent) {
+            arrowDragCurrent = hoverSq;
+            if (arrowDragCurrent && arrowDragCurrent !== arrowDragStart.square) {
+                renderAnnotations({ from: arrowDragStart.square, to: arrowDragCurrent, color: arrowDragStart.color });
+            } else {
+                renderAnnotations();
+            }
+        }
+    });
+
+    document.addEventListener('mouseup', function(e) {
+        if (!arrowDragStart || e.button !== 2) return;
+        var td = e.target && e.target.closest ? e.target.closest('#chessBoard td') : null;
+        var endSq = td ? td.id : arrowDragCurrent;
+        var startSq = arrowDragStart.square;
+        var color = arrowDragStart.color;
+        arrowDragStart = null;
+        arrowDragCurrent = null;
+        if (endSq) {
+            if (endSq === startSq) {
+                toggleSquareHighlight(startSq, color);
+            } else {
+                toggleArrow(startSq, endSq, color);
+            }
+        } else {
+            renderAnnotations();
+        }
+    });
+})();
 
 /*
 // Funzione scrivi
