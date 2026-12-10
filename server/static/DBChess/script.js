@@ -1,6 +1,10 @@
+var lastObjId = 0;
+
 class Obj {
     constructor(name, type, preview,content,path,move,other) {
-        this.id = Date.now();
+        var now = Date.now();
+        this.id = now > lastObjId ? now : lastObjId + 1;
+        lastObjId = this.id;
         this.name = name;
         this.type = type;
         this.preview = preview || '';
@@ -695,14 +699,27 @@ function importSuggestion(content = null, path = null, silent = false) {
 }
 
 function renameObj() {
-    const newName = prompt("Inserisci il nuovo nome:", selectedObj.name);
-    if(newName == null || newName == ""){    
+    var newName = prompt("Inserisci il nuovo nome:", selectedObj.name);
+    if(newName == null || newName.trim() === ""){    
         return;
     }
+    newName = newName.trim();
     const oldName = selectedObj.name;
+    if (newName === oldName) {
+        return;
+    }
+    const parentPathJson = JSON.stringify(selectedObj.path);
+    if (fileSystem.some(obj => obj !== selectedObj && obj.name === newName && JSON.stringify(obj.path) === parentPathJson)) {
+        showToast('Un oggetto con lo stesso nome e percorso esiste già.');
+        return;
+    }
     const oldPath = selectedObj.path.concat(oldName);
+    const newPath = selectedObj.path.concat(newName);
     selectedObj.name = newName;
-    updatePaths(oldPath, selectedObj.path.concat(newName));
+    updatePaths(oldPath, newPath);
+    if (isSubPath(oldPath, pathNameStack)) {
+        pathNameStack = newPath.concat(pathNameStack.slice(oldPath.length));
+    }
     saveFileSystemToServer();
     displayFileSystem();
 }
@@ -711,6 +728,17 @@ function updatePaths(oldPath, newPath) {
     fileSystem.forEach(obj => {
         if (isSubPath(oldPath, obj.path)) {
             obj.path = newPath.concat(obj.path.slice(oldPath.length));
+        }
+        if (obj.type === 'folder' && obj.content && obj.content.startsWith('link:')) {
+            var resolved = resolveLinkTarget(obj.content);
+            if (resolved && isSubPath(oldPath, resolved.fullPath)) {
+                var updatedFull = newPath.concat(resolved.fullPath.slice(oldPath.length));
+                var raw = obj.content.slice(5).trim();
+                var hasColorPrefix = raw.startsWith(White + '-') || raw.startsWith(Black + '-');
+                var sliceStart = hasColorPrefix ? 1 : 2;
+                var encoded = updatedFull.slice(sliceStart).map(m => m.replace(/O-O-O/g, 'O_O_O').replace(/O-O/g, 'O_O')).join('-');
+                obj.content = 'link: ' + encoded;
+            }
         }
     });
 }
@@ -1073,11 +1101,10 @@ document.addEventListener('contextmenu', function(e) {
             //console.log("target name", targetName);
             //console.log("target path", targetPath);
 
-            selectedObj = target.dataset.objId
-                ? fileSystem.find(obj => String(obj.id) === target.dataset.objId)
-                : null;
-            if (!selectedObj) {
-                selectedObj = fileSystem.find(obj => obj.name == targetName && JSON.stringify(obj.path) === targetPath);
+            var lookupName = target.dataset.objName || targetName;
+            selectedObj = fileSystem.find(obj => obj.name === lookupName && JSON.stringify(obj.path) === targetPath);
+            if (!selectedObj && target.dataset.objId) {
+                selectedObj = fileSystem.find(obj => String(obj.id) === target.dataset.objId && JSON.stringify(obj.path) === targetPath);
             }
             
             if (selectedObj) {
@@ -1186,6 +1213,7 @@ function displayFileSystem() {
 
             const objDiv = document.createElement('div');
             objDiv.dataset.objId = originalObj.id;
+            objDiv.dataset.objName = originalObj.name;
             const nameDiv = document.createElement('div');
             const previewDiv = document.createElement('div');
             previewDiv.textContent = originalObj.preview || obj.preview || (isLink && !linkTargetPath ? '(link non trovato)' : '');
@@ -1328,6 +1356,9 @@ function displayFileSystem() {
                         return;
                     }
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
+                    if (rec && recMoves.length > 0) {
+                        recMoves[recMoves.length - 1] = obj.name;
+                    }
                     pathNameStack.push(obj.name);
                     displayFileSystem();
 
@@ -1400,6 +1431,9 @@ function displayFileSystem() {
                     */
                     selectedPieceId = null;
                     movePiece(convertNotation(obj.name,(pathNameStack.length) % 2),true,true);
+                    if (rec && recMoves.length > 0) {
+                        recMoves[recMoves.length - 1] = obj.name;
+                    }
                     pathNameStack.push(obj.name);
                     displayFileSystem();
                     /*
@@ -1898,7 +1932,11 @@ function executeBoardMove(piece, toCellId) {
             movePiece([piece, piece.position + '-' + toCellId.toString() + '-' + eat + (promotion ? '-' + promotion : '')], true, true);
         }
         var jsonPathNameStack = JSON.stringify(pathNameStack);
-        goIntoFolder(findMatchingFolderName(reverse_move, jsonPathNameStack));
+        var matchedFolderName = findMatchingFolderName(reverse_move, jsonPathNameStack);
+        if (rec && recMoves.length > 0) {
+            recMoves[recMoves.length - 1] = matchedFolderName;
+        }
+        goIntoFolder(matchedFolderName);
     }
 }
 
