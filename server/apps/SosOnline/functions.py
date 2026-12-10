@@ -6,8 +6,6 @@ from server.classes import Deck, Party, Player
 from random import randrange
 
 
-with open('server/static/SosOnline/SosOnlineLimits.json', 'r') as f:
-    limits = load(f)
 
 
 # -------------------------------- Common functions --------------------------------
@@ -16,19 +14,19 @@ with open('server/static/SosOnline/SosOnlineLimits.json', 'r') as f:
 
 
 def create_game(party):
-    party.add_deck(Deck(limits['maxHintCards']),'hint')
-    party.add_deck(Deck(limits['maxActionCards']),'action')
+    party.add_deck(Deck(party.settings['maxHintCards'].value),'hint')
+    party.add_deck(Deck(party.settings['maxActionCards'].value),'action')
 
 
 def create_masterPlayer(party, playername):
-    player = Player(playername,party,{'hint': limits['maxHintHand'], 'action': limits['maxActionHand']})
+    player = Player(playername,party,{'hint': party.settings['maxHintHand'].value, 'action': party.settings['maxActionHand'].value})
     player.components['noisePoints'] = 10
 
     return player
 
 
 def create_player(party, playername):
-    player = Player(playername,party,{'hint': limits['maxHintHand'], 'action': limits['maxActionHand']})
+    player = Player(playername,party,{'hint': party.settings['maxHintHand'].value, 'action': party.settings['maxActionHand'].value})
     player.components['noisePoints'] = 5
 
     return player
@@ -83,18 +81,18 @@ def setup_game(party):
     for player in party.players:
         if player.mtype == 1:
             continue
-        for i in range(limits['maxHintHand']):
+        for i in range(party.settings['maxHintHand'].value):
             party.raw_draw(player.mtype,'hint','hint')
         
         check = False
         while not check:
-            cardNumber = randrange(limits['maxBlockCards'] + 1, limits['maxActionCards'])
+            cardNumber = randrange(party.settings['maxBlockCards'].value + 1, party.settings['maxActionCards'].value)
             card = party.decks['action'].removeCard(cardNumber)
             if card:
                 party.players[player.mtype-1].hands['action'].addCard(card)
                 check = True
 
-        for i in range(limits['maxActionHand'] - 1):
+        for i in range(party.settings['maxActionHand'].value - 1):
             party.raw_draw(player.mtype,'action','action')
 
     party.turn = 2
@@ -115,17 +113,17 @@ def play_card(party, cards, handtypes, player, options=None, needToPlay=True):
             if(not player.can_play(cards[i],handtypes[i])):
                 response.update({"status": 1, "message": "card "+cards[i]+" not in hand "+handtypes[i]})
                 return response,end_response
-        if(party.turn != player.mtype and cards[1] != 0 and cards[1] > limits['maxBlockCards']):  #not your turn and you played a blame action card
+        if(party.turn != player.mtype and cards[1] != 0 and cards[1] > party.settings['maxBlockCards'].value):  #not your turn and you played a blame action card
             response.update({"status": 2, "message": "Is not your turn and you played a blame action card"})
             return response,end_response
         if(party.turn != player.mtype and cards[1] == 0): #not your turn and you played a card without a block action card
             response.update({"status": 3, "message": "Is not your turn and you played a card without a block action card"})
             return response,end_response
-        if(party.turn == player.mtype and  cards[1] != 0 and cards[1] < limits['maxBlockCards']): #is your turn and you played a block action card
+        if(party.turn == player.mtype and  cards[1] != 0 and cards[1] < party.settings['maxBlockCards'].value): #is your turn and you played a block action card
             response.update({"status": 4, "message": "Is your turn and you played a block action card"})
             return response,end_response
         
-        if(cards[1] >= limits['maxBlockCards']):       #if you played a blame action card you can choose to change the turn
+        if(cards[1] >= party.settings['maxBlockCards'].value):       #if you played a blame action card you can choose to change the turn
             newTurn = party.changeTurn(options['newTurn'],forbittenPlayers = [1],needToPlay=False)   #check if the new turn is valid, but don't change it yet
             if newTurn == -1:
                 response.update({"status": 5, "message": "No player with that mtype"})
@@ -147,16 +145,16 @@ def play_card(party, cards, handtypes, player, options=None, needToPlay=True):
             player.play(cards[0],handtypes[0])
             if(cards[1] != 0):
                 player.play(cards[1],handtypes[1])
-                if(cards[1] >= limits['maxBlockCards']):      #if you played a blame action card
+                if(cards[1] >= party.settings['maxBlockCards'].value):      #if you played a blame action card
                     if newTurn > 0:
-                        for i in range(limits['maxHintHand'] - len(party.players[player.mtype-1].hands['hint'])):  #draw hint cards until you have max hint hand cards
+                        for i in range(party.settings['maxHintHand'].value - len(party.players[player.mtype-1].hands['hint'])):  #draw hint cards until you have max hint hand cards
                             party.raw_draw(player.mtype,'hint','hint')
-                        for i in range(limits['maxActionHand'] - len(party.players[player.mtype-1].hands['action'])):  #draw action cards until you have max hint hand cards
+                        for i in range(party.settings['maxActionHand'].value - len(party.players[player.mtype-1].hands['action'])):  #draw action cards until you have max hint hand cards
                             party.raw_draw(player.mtype,'action','action')
                         newTurn = party.changeTurn(options['newTurn'],[1],needToPlay=needToPlay)        #cambia effettivamente il turno
                         emit('response-turn', {'response': {"status": 0, "message": "Success"},'playerID':player.id,'turn': newTurn}, room=party.id)
                         preloadCards(party,player.mtype,player.id)
-                if(cards[1] < limits['maxBlockCards']):        #if it's a block card
+                if(cards[1] < party.settings['maxBlockCards'].value):        #if it's a block card
                     party.raw_draw(player.mtype,'action','action')
 
                     
@@ -228,7 +226,7 @@ def preloadCards(party, mtype, playerID, targetPlayer=None, n=1, ShuffleCopyDeck
         for card in player.hands['hint'].cards:
             cards.append(card.card)
 
-    cards.extend(party.decks['hint'].watchNextCards(n * limits['maxHintHand']))
+    cards.extend(party.decks['hint'].watchNextCards(n * party.settings['maxHintHand'].value))
     return cards, cardsInHand
 
 
@@ -253,7 +251,7 @@ def change_turn(party,playerID,mtype,newTurn):
 #     partyManager.get_party(partyID).homeLink = data['domain'] + '/' + game_name
 #     #partyManager.get_party(partyID).add_deck(Deck(3),'wl')
     
-#     player = Player(request.get_json().get('player'),partyManager.get_party(partyID),{'hint': limits['maxHintHand'], 'action': limits['maxActionHand']})
+#     player = Player(request.get_json().get('player'),partyManager.get_party(partyID),{'hint': party.settings['maxHintHand'].value, 'action': party.settings['maxActionHand'].value})
 #     player.components['noisePoints'] = 10
 
 #     response = {
@@ -287,14 +285,14 @@ def change_turn(party,playerID,mtype,newTurn):
 #         links[player.mtype] = '/SosOnline/game?partyID='+str(partyID)+'&mtype='+str(real_mtype) + '&playerID=' + str(player.id)
 #         player.mtype = real_mtype
 #         real_mtype += 1
-#         for i in range(limits['maxHintHand']):
+#         for i in range(party.settings['maxHintHand'].value):
 #             partyManager.get_party(partyID).raw_draw(player.mtype,'hint','hint')
         
 #         # check = False
 #         # while check == False:
 #         #     card = partyManager.get_party(partyID).raw_draw(player.mtype,'action','action')
 #         #     print("\n\ncard\n\n",card)
-#         #     if card.card > limits['maxBlockCards'] and card.card <= limits['maxActionCards']:
+#         #     if card.card > party.settings['maxBlockCards'].value and card.card <= party.settings['maxActionCards'].value:
 #         #         check = True
 #         #     else:
 #         #         if partyManager.get_party(partyID).players[player.mtype-1].hands['action'].removeCard(card):
@@ -302,13 +300,13 @@ def change_turn(party,playerID,mtype,newTurn):
         
 #         check = False
 #         while not check:
-#             cardNumber = randrange(limits['maxBlockCards'] + 1, limits['maxActionCards'])
+#             cardNumber = randrange(party.settings['maxBlockCards'].value + 1, party.settings['maxActionCards'].value)
 #             card = partyManager.get_party(partyID).decks['action'].removeCard(cardNumber)
 #             if card:
 #                 partyManager.get_party(partyID).players[player.mtype-1].hands['action'].addCard(card)
 #                 check = True
 
-#         for i in range(limits['maxActionHand'] - 1):
+#         for i in range(party.settings['maxActionHand'].value - 1):
 #             partyManager.get_party(partyID).raw_draw(player.mtype,'action','action')
 
 

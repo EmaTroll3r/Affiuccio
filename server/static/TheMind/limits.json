@@ -1,0 +1,15 @@
+{
+    "maxHand": { "value": 12 },
+    "maxCards": { "value": 100 },
+    "noiseForHost": { "value": 10 },
+    "noiseForClients": { "value": 10 },
+    "maxNumberCards": { "value": 100 },
+    "starting_lives": { "value": 5 },
+    "starting_shurikens": { "value": 2 },
+    "maxLives": { "value": 5 },
+    "maxShurikens": { "value": 3 },
+    "maxLevel2players": { "value": 12 },
+    "maxLevel3players": { "value": 10 },
+    "maxLevel4players": { "value": 8 },
+    "maxLevelNplayers": { "value": 8 }
+}

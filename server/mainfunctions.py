@@ -188,6 +188,9 @@ def play_card(partyID, playerID, mtype, cards, handtypes, options=None, askHand=
     if(end_response != None):
         emit('end-game', end_response, room=party.id)
 
+def get_settings(partyID):
+    party = partyManager.get_party(partyID)
+    return party.settings
 
 def draw(partyID, playerID, mtype, handtype, targetPlayer, targetHand):
     party = partyManager.get_party(partyID)

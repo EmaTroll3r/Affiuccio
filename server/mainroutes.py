@@ -48,8 +48,6 @@ def ask_hand(data):
     handtype = data['handtype']
     playerID = int(data['playerID'])
     mtype = int(data['mtype'])
-
-
     mainfunctions.get_hand(partyID, playerID, mtype, handtype)
     
 
@@ -167,6 +165,12 @@ def get_noise(data):
     mtype = int(data['mtype'])
 
     mainfunctions.get_noise(partyID, playerID, mtype)
+
+@socketio.on('get-settings')
+def get_settings(data):
+    partyID = int(data['partyID'])
+    mainfunctions.get_settings(partyID)
+
 
 
 

@@ -7,7 +7,7 @@
     overflow: hidden;
 }
 
-#mainContent {
+.mainContent {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -70,4 +70,22 @@
 
 #invite-title {
     margin-bottom: 0px;
+}
+
+.lucide-settings-2 {
+    color: white;
+}
+
+#settings-btn {
+    margin-bottom: -20px;
+    margin-left: 70%;
+    cursor: pointer;
+}
+
+.mainContentContainer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: white;
 }

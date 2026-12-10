@@ -6,40 +6,37 @@ from server.classes import Deck, Party, Pile, Player
 from server.common_functions import common_generate_game_links
 
 
-with open('server/static/TheMind/TheMindLimits.json', 'r') as f:
-    limits = load(f)
-
 
 # -------------------------------- Common functions --------------------------------
 # This function are necessary, if not used can be empty, but they must be present in the code
 
 
 def create_game(party):
-    party.add_deck(Deck(limits['maxCards']),'deck')
+    party.add_deck(Deck(party.settings['maxCards'].value), 'deck')
 
-    copyDeck = Deck(limits['maxCards'])
+    copyDeck = Deck(party.settings['maxCards'].value)
     copyDeck.copy_from(party.decks['deck'])
     copyDeck.shuffle()
-    party.add_deck(copyDeck,'copyDeck')
+    party.add_deck(copyDeck, 'copyDeck')
 
     party.add_deck(Pile(),'gamePile')
-    party.setVariable('lives', limits['starting_lives'])
-    party.setVariable('shurikens', limits['starting_shurikens'])
+    party.setVariable('lives', party.settings['starting_lives'].value)
+    party.setVariable('shurikens', party.settings['starting_shurikens'].value)
     party.setVariable('level', 1)
     party.setVariable('shurikenVotes', {})
     return party
 
 
 def create_masterPlayer(party, playername):
-    player = Player(playername,party,{'hand': limits['maxHand']})
-    player.components['noisePoints'] = limits['noiseForHost']
+    player = Player(playername,party,{'hand': party.settings['maxHand'].value})
+    player.components['noisePoints'] = party.settings['noiseForHost'].value
 
     return player
 
 
 def create_player(party, playername):
-    player = Player(playername,party,{'hand': limits['maxHand']})
-    player.components['noisePoints'] = limits['noiseForClients']
+    player = Player(playername,party,{'hand': party.settings['maxHand'].value})
+    player.components['noisePoints'] = party.settings['noiseForClients'].value
 
     return player
 
@@ -123,7 +120,7 @@ def play_card(party, cards, handtypes, player, options=None, needToPlay=True):
 
         party.setVariable('lives', party.getVariable('lives') - left_lives)
         if left_lives > 0:
-            if limits['difficulty'] == 'normal':
+            if party.settings['difficulty'].value == 'normal':
                 left_lives = 1
             notifyLeftLives(party.id, left_lives, higher_cards, card)
 
@@ -287,9 +284,9 @@ def next_level(partyID):
     party = partyManager.get_party(partyID)
 
     try:
-        maxLevel = limits['maxLevel'+str(len(party.players))+'players'] 
+        maxLevel = party.settings['maxLevel'+str(len(party.players))+'players'].value
     except KeyError:
-        maxLevel = limits['maxLevel4players']
+        maxLevel = party.settings['maxLevel4players'].value
 
     if party.getVariable('level') >= maxLevel:
         emit('end-game', end(party, 1), room=partyID)
@@ -320,11 +317,10 @@ def next_level(partyID):
     elif current_level == 9:
         party.setVariable('lives', party.getVariable('lives') + 1)
 
-    if party.getVariable('lives') > limits['maxLives']:
-        party.setVariable('lives', limits['maxLives'])
-    if party.getVariable('shurikens') > limits['maxShurikens']:
-        party.setVariable('shurikens', limits['maxShurikens'])
-    
+    if party.getVariable('lives') > party.settings['maxLives'].value:
+        party.setVariable('lives', party.settings['maxLives'].value)
+    if party.getVariable('shurikens') > party.settings['maxShurikens'].value:
+        party.setVariable('shurikens', party.settings['maxShurikens'].value)
 
 
 

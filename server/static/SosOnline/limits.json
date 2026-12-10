@@ -1,0 +1,8 @@
+{
+    "maxHintHand": { "value": 3 }, 
+    "maxActionHand": { "value": 3 }, 
+    "maxHintCards": { "value": 121 }, 
+    "maxActionCards": { "value": 100 }, 
+    "maxBlockCards": { "value": 50 }, 
+    "watchCards": { "value": 3 }
+}

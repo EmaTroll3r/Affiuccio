@@ -527,7 +527,6 @@ function openLinkModal(linkObj = null) {
     var titleEl = document.getElementById('link-modal-title');
     var nameEl = document.getElementById('link-modal-name');
     var inputEl = document.getElementById('link-modal-input');
-    var previewEl = document.getElementById('link-modal-preview');
     var copiedBtn = document.getElementById('link-modal-use-copied');
 
     if (!modal || !inputEl) {
@@ -542,16 +541,16 @@ function openLinkModal(linkObj = null) {
         var resolved = resolveLinkTarget(linkObj.content);
         if (nameEl) {
             var isLegacyLongName = linkObj.name && linkObj.name.includes('-') && linkObj.name !== 'O-O' && linkObj.name !== 'O-O-O';
-            nameEl.value = isLegacyLongName && resolved && resolved.targetObj ? resolved.targetObj.name : (linkObj.name || '');
+            nameEl.value = isLegacyLongName
+                ? (linkObj.preview || (resolved && resolved.targetObj ? resolved.targetObj.name : ''))
+                : (linkObj.name || '');
         }
         inputEl.value = resolved
             ? ((resolved.fullPath[1] === pathNameStack[1] ? '' : resolved.fullPath[1] + ' ') + formatFullPathAsPgn(resolved.fullPath, false)).trim()
             : linkObj.content.slice(5).trim();
-        previewEl.value = linkObj.preview || '';
     } else {
         if (nameEl) nameEl.value = '';
         inputEl.value = '';
-        previewEl.value = '';
     }
 
     var copied = getCopiedLink();
@@ -578,10 +577,8 @@ function submitLinkModal() {
     var modal = document.getElementById('link-modal');
     var nameEl = document.getElementById('link-modal-name');
     var inputEl = document.getElementById('link-modal-input');
-    var previewEl = document.getElementById('link-modal-preview');
     var moveName = nameEl ? nameEl.value.trim() : '';
     var raw = inputEl ? inputEl.value.trim() : '';
-    var customPreview = previewEl ? previewEl.value.trim() : '';
     if (!raw) {
         showToast('Inserisci o seleziona una destinazione per il link.');
         return;
@@ -602,16 +599,19 @@ function submitLinkModal() {
     var finalName = moveName || resolved.targetObj.name;
 
     if (editingLinkTargetObj) {
+        var wasLegacyLongName = editingLinkTargetObj.name && editingLinkTargetObj.name.includes('-') && editingLinkTargetObj.name !== 'O-O' && editingLinkTargetObj.name !== 'O-O-O';
         editingLinkTargetObj.name = finalName;
         editingLinkTargetObj.content = newContent;
-        editingLinkTargetObj.preview = customPreview;
+        if (wasLegacyLongName && editingLinkTargetObj.preview === finalName) {
+            editingLinkTargetObj.preview = '';
+        }
         editingLinkTargetObj = null;
         if (modal) modal.style.display = 'none';
         saveFileSystemToServer();
         displayFileSystem();
     } else {
         if (modal) modal.style.display = 'none';
-        createFolder(4, finalName, customPreview || null, effectivePath, true, raw);
+        createFolder(4, finalName, null, effectivePath, true, raw);
     }
 }
 
@@ -1682,11 +1682,7 @@ function displayFileSystem() {
 
                 if (isLink && !linkTargetPath) {
                     objDiv.classList.add('link-broken');
-                    var badge = document.createElement('div');
-                    badge.className = 'link-badge';
-                    badge.textContent = '!';
                     objDiv.title = 'Link non valido: ' + originalObj.content.slice(5).trim();
-                    objDiv.appendChild(badge);
                 }
             }
 

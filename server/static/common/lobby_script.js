@@ -9,6 +9,10 @@ let partyID = urlParams.get('partyID');
 let playerID = parseInt(urlParams.get('playerID'));
 
 document.getElementById('party-id').querySelector('span').textContent = partyID;
+let settings_btn = document.getElementById('settings-btn');
+let menu_settings = document.getElementById('menu-settings');
+let menu_lobby = document.getElementById('menu-lobby');
+
 let playerListElem = document.getElementById('player-list');
 let players = [];
 let playerList = [];
@@ -36,13 +40,9 @@ function refreshPlayerList() {
         .catch(error => console.error('Error:', error));
 }
 
-if (mtype == 1) {
-    let buttons = document.querySelectorAll('.host-buttons');
-    for (let i = 0; i < buttons.length; i++) {
-        buttons[i].style.display = 'block';
-    }
 
-}
+
+
 
 window.addEventListener('beforeunload', function(event) {
     socket.emit("leave", {'partyID': partyID, 'playerID':playerID});
@@ -128,33 +128,9 @@ document.getElementById('start-game').addEventListener('click', function() {
 
     socket.emit("ask-start-game", {'partyID': partyID, 'gameName': gameEndpoint});
     console.log("start-game emitted to",partyID)
-    /*
-    fetch(`/SosOnline/game?mtype=${mtype}&partyID=${partyID}`, {
-        method: 'GET',
-    })
-    .then(response => response.text())
-    .then(data => {
-        document.body.innerHTML = data;  // Aggiorna il corpo della pagina con i dati ricevuti
-    })
-    .catch((error) => {
-        console.error('Error:', error);
-    });
-    */
 });
 
 document.getElementById('remove-player').addEventListener('click', async function() {
-    /*
-    targetMtype = -1;
-
-    while(isNaN(targetMtype) || targetMtype < 2 || targetMtype >= players.length) {
-        targetMtype = parseInt(prompt("Inserisci l'ID del giocatore da rimuovere"));
-        if(targetMtype == null) 
-            return;
-        if(targetMtype == 1){
-            alert("You can't remove the host")
-        }
-    }
-    */
     targetMtype = await choosePlayer([1])
     if(targetMtype == null || isNaN(targetMtype) || targetMtype < 2 || targetMtype > players.length) 
         return;
@@ -320,6 +296,12 @@ function stopPing() {
     clearInterval(pingInterval);
 }
 
+function loadSettings() {    
+    socket.emit('get-settings', {'partyID': partyID});
+}
+
+
+
 document.addEventListener('visibilitychange', function() {
     if (document.hidden) {
         // La scheda è inattiva, interrompe l'invio di ping
@@ -336,9 +318,32 @@ function startingFunction() {
         partyID: partyID,
         mtype: mtype
     };
-
     
     socket.emit('join', socket_data);
+
+    if (mtype == 1) {
+        let buttons = document.querySelectorAll('.host-buttons');
+        for (let i = 0; i < buttons.length; i++) {
+            buttons[i].classList.remove('hidden');
+        }
+    }
+    
+    loadSettings();
+
+    if (mtype == 1) {
+        settings_btn.classList.remove('hidden');
+
+        settings_btn.addEventListener('click', function() {
+            if (menu_settings.classList.contains('hidden')) {
+                menu_settings.classList.remove('hidden');
+                menu_lobby.classList.add('hidden');
+            } else {
+                menu_settings.classList.add('hidden');
+                menu_lobby.classList.remove('hidden');
+            }
+        });
+    }
+
     refreshPlayerList();
     startPing() 
     //console.log('join', socket_data);

@@ -1,4 +1,7 @@
-from flask import jsonify
+import os
+# from pickle import load
+from json import load
+# from flask import jsonify
 
 
 class Card:
@@ -122,24 +125,33 @@ class Party:
         self.homeLink = None
         self.status = "Lobby"
         self.variables = variables
-        #self.activePlayers = []
+        self.settings = {}
+        if os.path.exists('server/static/' + gameEndpoint + '/limits.json'):
+            with open('server/static/' + gameEndpoint + '/limits.json', 'r') as f:
+                self.settings.update(load(f))   
+        if os.path.exists('server/static/' + gameEndpoint + '/settings.json'):
+            with open('server/static/' + gameEndpoint + '/settings.json', 'r') as f:
+                self.settings.update(load(f))   
 
-        """self.partynamespace = PartyNamespace('/'+str(partyID))
-        from global_vars import socketio
-        socketio.on_namespace(self.partynamespace)"""
     
     def __init__(self, partyID,gameEndpoint,variables={}):
         self.id = partyID
         self.players = []
         self.decks = {}
-        #self.hands = {key: Deck(value) for key, value in maxHandCardDict.items()}
         self.gameEndpoint = gameEndpoint
         self.turn = 0
         self.last_mtype = 0
         self.homeLink = None
         self.status = "Lobby"
         self.variables = variables
-        #self.activePlayers = []
+        self.settings = {}
+        if os.path.exists('server/static/' + gameEndpoint + '/limits.json'):
+            with open('server/static/' + gameEndpoint + '/limits.json', 'r') as f:
+                self.settings.update(load(f))   
+        if os.path.exists('server/static/' + gameEndpoint + '/settings.json'):
+            with open('server/static/' + gameEndpoint + '/settings.json', 'r') as f:
+                self.settings.update(load(f))   
+
 
     def convert_identifiers(self, identifier, collection):
 
@@ -174,7 +186,6 @@ class Party:
             partyID = Random().randint(1000, 9999)
             while partyManager.get_party(partyID) is not None:
                 partyID = Random().randint(1000, 9999)
-
 
         partyManager.add_party(partyID,gameEndpoint)
         return partyID
