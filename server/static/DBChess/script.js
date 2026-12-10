@@ -2031,7 +2031,7 @@ function createArrowPolygon(fromSq, toSq, color, isPreview) {
     var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
     poly.setAttribute('points', points);
     poly.setAttribute('fill', color === 'red' ? '#c82424' : '#1b8a2f');
-    poly.setAttribute('opacity', isPreview ? '0.4' : '0.65');
+    poly.setAttribute('opacity', isPreview ? '0.45' : '0.74');
     return poly;
 }
 
