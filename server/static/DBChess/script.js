@@ -2007,11 +2007,12 @@ function createArrowPolygon(fromSq, toSq, color, isPreview) {
     var px = -uy;
     var py = ux;
 
-    var sx = start.x + ux * 16;
-    var sy = start.y + uy * 16;
+    var headLen = Math.min(34, len * 0.45);
+    var startOffset = Math.min(34, Math.max(16, len - headLen - 20));
+    var sx = start.x + ux * startOffset;
+    var sy = start.y + uy * startOffset;
     var ex = end.x - ux * 12;
     var ey = end.y - uy * 12;
-    var headLen = Math.min(34, len * 0.45);
     var bx = ex - ux * headLen;
     var by = ey - uy * headLen;
 
@@ -2030,7 +2031,7 @@ function createArrowPolygon(fromSq, toSq, color, isPreview) {
     var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
     poly.setAttribute('points', points);
     poly.setAttribute('fill', color === 'red' ? '#c82424' : '#1b8a2f');
-    poly.setAttribute('opacity', isPreview ? '0.5' : '0.82');
+    poly.setAttribute('opacity', isPreview ? '0.4' : '0.65');
     return poly;
 }
 
